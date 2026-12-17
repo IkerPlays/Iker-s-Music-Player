@@ -42,6 +42,18 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Un archivo editado a mano o dañado no debe dejar valores imposibles.
+    pub fn sanitized(mut self) -> Self {
+        let d = Settings::default();
+        self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { d.volume };
+        for g in &mut self.eq {
+            *g = if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 };
+        }
+        self
+    }
+}
+
 /// Lo que se recupera al volver a abrir la app.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -65,5 +77,59 @@ pub fn save<T: Serialize>(path: &Path, value: &T) {
         if std::fs::write(&tmp, json).is_ok() {
             let _ = std::fs::rename(&tmp, path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("ikm-set-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn roundtrip_and_partial_files() {
+        let d = dir("rt");
+        let path = d.join("ajustes.json");
+        let mut s = Settings::default();
+        s.volume = 0.3;
+        s.folders.push("/musica".into());
+        save(&path, &s);
+        assert!(!path.with_extension("tmp").exists());
+        let back: Settings = load(&path);
+        assert_eq!((back.volume, back.folders), (0.3, vec!["/musica".to_string()]));
+
+        // Un archivo de una versión anterior (faltan campos) completa con los valores por defecto.
+        std::fs::write(&path, br#"{"volume":0.5}"#).unwrap();
+        let old: Settings = load(&path);
+        assert_eq!(old.volume, 0.5);
+        assert!(old.online_lyrics && old.animations);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn corrupt_files_fall_back_to_defaults() {
+        let d = dir("bad");
+        let path = d.join("ajustes.json");
+        for junk in [&b""[..], b"{", b"\xff\xfe", b"[1,2,3]", b"null"] {
+            std::fs::write(&path, junk).unwrap();
+            let s: Settings = load(&path);
+            assert_eq!(s.volume, Settings::default().volume);
+        }
+        let none: Session = load(&d.join("no-existe.json"));
+        assert!(none.queue.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn sanitize_clamps_impossible_values() {
+        let s = Settings { volume: 7.0, eq: [99.0, -99.0, f32::NAN, 3.0, f32::INFINITY], ..Default::default() }.sanitized();
+        assert_eq!(s.volume, 1.0);
+        assert_eq!(s.eq, [12.0, -12.0, 0.0, 3.0, 0.0]);
+        assert_eq!(Settings { volume: f32::NAN, ..Default::default() }.sanitized().volume, 0.85);
     }
 }

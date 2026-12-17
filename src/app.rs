@@ -691,7 +691,7 @@ impl App {
 
 impl Controller {
     pub fn new(window: &AppWindow, platform: Platform, data: PathBuf) -> Self {
-        let mut settings: Settings = settings::load(&data.join("ajustes.json"));
+        let mut settings: Settings = settings::load::<Settings>(&data.join("ajustes.json")).sanitized();
         if !data.join("ajustes.json").exists() {
             settings.folders = Platform::default_folders();
         }
