@@ -1,12 +1,30 @@
 # Iker's Music Player
 
-Reproductor de música nativo, escrito en Rust, para Windows, Linux y Android (Iker's Studio).
+Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y Nintendo 3DS homebrew (Iker's Studio).
 
 - Música del dispositivo, carpetas y memorias USB.
 - Letras sincronizadas que se buscan solas (LRCLIB, iTunes, NetEase y, opcionalmente, tu servidor [Lyrica](https://github.com/Wilooper/Lyrica)).
 - Sigue sonando en segundo plano.
 - Ecualizador, temporizador, favoritas, cola.
 - Actualizaciones: canal estable automático y devbuilds opcionales.
+
+## Nintendo 3DS
+
+Versión aparte escrita en C (carpeta `3ds/`), en `.3dsx` y `.cia`.
+
+- Pon la música en `sd:/Music` (MP3, OGG, Opus, FLAC o WAV; M4A/AAC no).
+- Necesita `sd:/3ds/dspfirm.cdc` para el sonido.
+- Sigue sonando con la tapa cerrada. No suena en el menú HOME.
+- Las actualizaciones estables se descargan solas y se instalan al salir con START.
+
+| Botón | Acción |
+|---|---|
+| A / B | Reproducir / pausa |
+| L / R | Anterior / siguiente |
+| ← → | Saltar 10 s |
+| X | Buscar (en Canciones) o cambiar de pestaña |
+| Y | Favorita / buscar letra otra vez |
+| START | Salir |
 
 ## Publicar una versión
 
