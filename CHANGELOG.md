@@ -1,9 +1,7 @@
-Primera versión de la nueva app, reescrita entera en Rust. Ahora también para Nintendo 3DS.
+Devbuild 1.1.0-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
 
-- Interfaz nativa: mucha menos memoria y sin usar la tarjeta gráfica.
-- Letras: búsqueda difusa, versiones recortadas, sincronización a mano y varias fuentes.
-- La música sigue en segundo plano (notificación en Android, bandeja en PC).
-- 3DS: `.3dsx` y `.cia`, con letras en la pantalla superior y actualizador propio.
-- Canal estable (se actualiza solo) y devbuilds opcionales.
-
-**PC:** si tenías la versión anterior, desinstálala antes.
+- PC: atajos de teclado que ahora sí funcionan (espacio, ←/→, ↑/↓, M, S, R, F, L, Ctrl+F, Ctrl+←/→, Esc).
+- PC: si la salida de audio desaparece (auriculares, cambio de dispositivo), el sonido se recupera solo.
+- Letras: entiende nombres abreviados como "BZRP Session 52" sin confundirlos con la 53.
+- Letras: si el archivo no trae artista, primero identifica la canción original para no equivocarse de letra.
+- Más pruebas automáticas (actualizador, cola, biblioteca, lector de letras) y lector LRC a prueba de archivos raros.
