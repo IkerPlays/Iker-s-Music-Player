@@ -208,13 +208,55 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
             }
         }
     }
+    // Delante, la forma oficial: es la que entienden los buscadores.
+    let official: Vec<Query> = out
+        .iter()
+        .filter_map(|q| official_forms(&q.title).map(|title| Query { title, artist: q.artist.clone() }))
+        .collect();
+    for q in official.into_iter().rev() {
+        if !out.contains(&q) {
+            out.insert(0, q);
+        }
+    }
     out.truncate(8);
     out
 }
 
+fn is_session(word: &str) -> bool {
+    word == "session" || word == "sessions"
+}
+
+/// Iguala formas de escribir lo mismo: "BZRP Session 52" y
+/// "Bzrp Music Sessions, Vol. 52".
+fn canonical(s: &str) -> String {
+    let n = normalize(s);
+    let sessions = n.split(' ').any(is_session);
+    n.split(' ')
+        .filter(|w| !(sessions && matches!(*w, "music" | "vol" | "volume" | "volumen")))
+        .map(|w| match w {
+            "bzrp" => "bizarrap",
+            "sessions" => "session",
+            w => w,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn numbers(s: &str) -> std::collections::BTreeSet<&str> {
+    s.split(' ').filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_digit())).collect()
+}
+
+/// Variantes oficiales de nombres que se suelen abreviar.
+fn official_forms(title: &str) -> Option<String> {
+    let c = canonical(title);
+    let words: Vec<&str> = c.split(' ').collect();
+    let number = words.iter().find(|w| w.bytes().all(|b| b.is_ascii_digit()))?;
+    (words.contains(&"bizarrap") && words.contains(&"session")).then(|| format!("Bzrp Music Sessions, Vol. {number}"))
+}
+
 /// Parecido entre dos textos, de 0 a 1.
 pub fn similarity(a: &str, b: &str) -> f64 {
-    let (a, b) = (normalize(a), normalize(b));
+    let (a, b) = (canonical(a), canonical(b));
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
@@ -233,12 +275,23 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     let common = wa.intersection(&wb).count() as f64;
     best = best.max(2.0 * common / (wa.len() + wb.len()) as f64);
 
+    // Un nombre abreviado cuyas palabras están todas en el largo, con número.
+    let (few, many) = if wa.len() <= wb.len() { (&wa, &wb) } else { (&wb, &wa) };
+    let (na, nb) = (numbers(&a), numbers(&b));
+    if few.len() >= 3 && !na.is_empty() && !nb.is_empty() && few.is_subset(many) {
+        best = best.max(0.9);
+    }
+
     // Nombre truncado al descargar: "despaci" / "despacito".
     let (short, long) = if ca.len() <= cb.len() { (&ca, &cb) } else { (&cb, &ca) };
     let n = short.chars().count();
     if n >= 6 && long.starts_with(short.as_str()) {
         let ratio = n as f64 / long.chars().count() as f64;
         best = best.max(0.72 + 0.2 * ratio);
+    }
+    // La 52 no es la 53, por mucho que se parezca el resto.
+    if !na.is_empty() && !nb.is_empty() && na.is_disjoint(&nb) {
+        best = best.min(0.5);
     }
     best
 }
@@ -309,6 +362,18 @@ mod tests {
         assert!(similarity("Despaci", "Despacito") > 0.8);
         assert!(similarity("Corazón partío", "corazon partio") > 0.99);
         assert!(similarity("Columbia", "Yellow") < 0.5);
+    }
+
+    #[test]
+    fn abbreviated_session_names() {
+        let q = queries("", "", "y2mate.com - Quevedo - BZRP Session 52 (letra) acortada.mp3");
+        assert_eq!(q[0], Query { title: "Bzrp Music Sessions, Vol. 52".into(), artist: "Quevedo".into() }, "{q:?}");
+        for query in &q[..2] {
+            let right = score(query, "Quevedo: Bzrp Music Sessions, Vol. 52", "Bizarrap, Quevedo", Length::Cut);
+            assert!(right >= ACCEPT, "{query:?} {right}");
+        }
+        let wrong = score(&q[0], "Bzrp Music Sessions, Vol. 53", "Bizarrap, Shakira", Length::Cut);
+        assert!(wrong < ACCEPT, "{wrong}");
     }
 
     #[test]

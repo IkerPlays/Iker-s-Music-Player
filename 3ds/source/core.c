@@ -159,11 +159,67 @@ static float levenshtein(const char *a, const char *b)
     return longest ? 1.0f - (float)row[nb] / (float)longest : 0;
 }
 
+#define MAX_WORDS 24
+
+typedef struct {
+    char buffer[192];
+    const char *word[MAX_WORDS];
+    int count;
+} Words;
+
+static bool digits(const char *w)
+{
+    return *w && !w[strspn(w, "0123456789")];
+}
+
+static bool has_word(const Words *w, const char *word)
+{
+    for (int i = 0; i < w->count; i++)
+        if (!strcmp(w->word[i], word)) return true;
+    return false;
+}
+
+/* Iguala formas de escribir lo mismo: "BZRP Session 52" y "Bzrp Music Sessions, Vol. 52". */
+static void canonical(const char *in, char *out, size_t size, Words *words)
+{
+    char n[160];
+    text_normalize(in, n, sizeof(n));
+    bool session = strstr(n, "session") != NULL;
+    size_t used = 0, at = 0;
+    words->count = 0;
+    out[0] = 0;
+    for (char *save = NULL, *w = strtok_r(n, " ", &save); w; w = strtok_r(NULL, " ", &save)) {
+        if (session && (!strcmp(w, "music") || !strcmp(w, "vol") || !strcmp(w, "volume") || !strcmp(w, "volumen")))
+            continue;
+        const char *v = !strcmp(w, "bzrp") ? "bizarrap" : !strcmp(w, "sessions") ? "session" : w;
+        size_t len = strlen(v);
+        if (used + len + 2 >= size || at + len + 1 >= sizeof(words->buffer) || words->count >= MAX_WORDS) break;
+        used += (size_t)snprintf(out + used, size - used, "%s%s", used ? " " : "", v);
+        memcpy(words->buffer + at, v, len + 1);
+        words->word[words->count++] = words->buffer + at;
+        at += len + 1;
+    }
+}
+
+/* -1 si no hay números en los dos; 0 si no comparten ninguno; 1 si sí. */
+static int same_numbers(const Words *a, const Words *b)
+{
+    bool in_a = false, in_b = false;
+    for (int i = 0; i < b->count; i++) in_b |= digits(b->word[i]);
+    for (int i = 0; i < a->count; i++) {
+        if (!digits(a->word[i])) continue;
+        in_a = true;
+        if (has_word(b, a->word[i])) return 1;
+    }
+    return in_a && in_b ? 0 : -1;
+}
+
 float text_similarity(const char *a, const char *b)
 {
     char x[160], y[160];
-    text_normalize(a, x, sizeof(x));
-    text_normalize(b, y, sizeof(y));
+    Words wx, wy;
+    canonical(a, x, sizeof(x), &wx);
+    canonical(b, y, sizeof(y), &wy);
     if (!*x || !*y) return 0;
     if (!strcmp(x, y)) return 1;
     float best = levenshtein(x, y);
@@ -175,6 +231,16 @@ float text_similarity(const char *a, const char *b)
         float prefix = 0.72f + 0.2f * (float)ns / (float)nl;
         if (prefix > best) best = prefix;
     }
+    /* Un nombre abreviado cuyas palabras están todas en el largo, con número. */
+    const Words *few = wx.count <= wy.count ? &wx : &wy, *many = few == &wx ? &wy : &wx;
+    int numbers = same_numbers(&wx, &wy);
+    if (numbers == 1 && few->count >= 3) {
+        bool all = true;
+        for (int i = 0; i < few->count; i++) all &= has_word(many, few->word[i]);
+        if (all && best < 0.9f) best = 0.9f;
+    }
+    /* La 52 no es la 53, por mucho que se parezca el resto. */
+    if (numbers == 0 && best > 0.5f) best = 0.5f;
     return best;
 }
 
@@ -284,6 +350,28 @@ static void add(Query out[MAX_QUERIES], int *count, const char *title, const cha
     (*count)++;
 }
 
+/* Delante, la forma oficial de un nombre abreviado: la entienden los buscadores. */
+static void add_official(Query out[MAX_QUERIES], int *count)
+{
+    for (int i = 0; i < *count; i++) {
+        char c[160];
+        Words w;
+        canonical(out[i].title, c, sizeof(c), &w);
+        if (!has_word(&w, "bizarrap") || !has_word(&w, "session")) continue;
+        for (int k = 0; k < w.count; k++) {
+            if (!digits(w.word[k])) continue;
+            Query q;
+            snprintf(q.title, sizeof(q.title), "Bzrp Music Sessions, Vol. %.6s", w.word[k]);
+            snprintf(q.artist, sizeof(q.artist), "%s", out[i].artist);
+            int keep = *count < MAX_QUERIES ? *count : MAX_QUERIES - 1;
+            memmove(out + 1, out, (size_t)keep * sizeof(Query));
+            out[0] = q;
+            *count = keep + 1;
+            return;
+        }
+    }
+}
+
 int text_queries(const char *title, const char *artist, const char *filename, Query out[MAX_QUERIES])
 {
     int count = 0;
@@ -312,6 +400,7 @@ int text_queries(const char *title, const char *artist, const char *filename, Qu
             }
         }
     }
+    add_official(out, &count);
     return count;
 }
 
@@ -330,6 +419,13 @@ float text_score(const Query *q, const char *title, const char *artist, double o
     }
     if (!*q->artist) return t * 0.74f + bonus;
     float a = text_similarity(q->artist, artist);
+    /* "Bizarrap, Quevedo": vale con que coincida uno. */
+    char names[192];
+    snprintf(names, sizeof(names), "%s", artist);
+    for (char *save = NULL, *one = strtok_r(names, ",&;/", &save); one; one = strtok_r(NULL, ",&;/", &save)) {
+        float each = text_similarity(q->artist, one);
+        if (each > a) a = each;
+    }
     return a >= 0.6f ? t * 0.6f + a * 0.26f + bonus : t * 0.6f + bonus - 0.02f;
 }
 

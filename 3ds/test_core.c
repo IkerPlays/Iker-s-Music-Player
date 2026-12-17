@@ -26,6 +26,11 @@ int main(void)
 
     assert(text_similarity("Despaci", "Despacito") > 0.8f);
     assert(text_similarity("Corazón partío", "corazon partio") > 0.99f);
+    n = text_queries("", "", "y2mate.com - Quevedo - BZRP Session 52 (letra) acortada.mp3", q);
+    assert(has(q, n, "Bzrp Music Sessions, Vol. 52", "Quevedo"));
+    assert(text_score(&q[0], "Quevedo: Bzrp Music Sessions, Vol. 52", "Bizarrap, Quevedo", 95, 200) >= SCORE_ACCEPT);
+    assert(text_score(&q[0], "Bzrp Music Sessions, Vol. 53", "Bizarrap, Shakira", 95, 210) < SCORE_ACCEPT);
+
     Query c = { "Columbia", "Quevedo" };
     assert(text_score(&c, "Columbia", "Quevedo", 95, 190) >= SCORE_ACCEPT);
     assert(text_score(&c, "Yellow", "Quevedo", 190, 190) == 0);
