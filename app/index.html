@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://localhost; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://localhost ikm:; media-src 'self' blob: https://localhost ikm:; connect-src 'self' https://lrclib.net https://api.github.com">
+  <title>Iker's Music Player</title>
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/player.css">
+</head>
+<body>
+  <div id="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div id="app">
+    <aside id="side"></aside>
+    <main id="main">
+      <header id="top"></header>
+      <nav id="tabs" aria-label="Secciones"></nav>
+      <div id="banners"></div>
+      <section id="view"></section>
+    </main>
+    <footer id="mini" hidden></footer>
+  </div>
+  <div id="now" hidden></div>
+  <div id="sheets"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

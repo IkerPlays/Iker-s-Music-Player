@@ -1,0 +1,142 @@
+# Compila Windows, Linux y Android. En cada push a main publica una release nueva,
+# y las apps instaladas se actualizan solas desde ella.
+name: Compilar y publicar
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.v.outputs.name }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - id: v
+        # MAYOR.MENOR salen de package.json; el tercer número sube solo con cada compilación.
+        run: |
+          IFS=. read -r MAJOR MINOR _ <<< "$(node -p "require('./package.json').version")"
+          echo "name=$MAJOR.$MINOR.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "code=$((MAJOR * 1000000 + MINOR * 10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
+  desktop:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: win }
+          - { os: ubuntu-latest, target: linux }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm version ${{ needs.version.outputs.name }} --no-git-tag-version --allow-same-version
+      - run: npx electron-builder --${{ matrix.target }} --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.blockmap
+            dist/latest*.yml
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ needs.version.outputs.name }}
+      APP_VERSION_CODE: ${{ needs.version.outputs.code }}
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci --ignore-scripts
+      - run: npx cap sync android
+      - name: Preparar la firma
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "SUFFIX=" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sin ANDROID_KEYSTORE_BASE64: APK de prueba (no se podrá actualizar encima)."
+            echo "SUFFIX=-prueba" >> "$GITHUB_ENV"
+          fi
+      - name: Compilar APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle.log || {
+            grep -E -A4 "error:|What went wrong|Could not|AAPT" gradle.log | head -40 | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+      - run: cp android/app/build/outputs/apk/release/app-release.apk "IkersMusic-${APP_VERSION}-android${SUFFIX}.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          if-no-files-found: error
+          path: IkersMusic-*.apk
+
+  release:
+    needs: [version, desktop, android]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 50 }
+      - uses: actions/download-artifact@v8
+        with: { path: out, merge-multiple: true }
+      - name: Publicar release
+        run: |
+          {
+            echo "### Descargas"
+            echo "- **Windows:** \`IkersMusic-Setup-*.exe\` (se actualiza solo). También hay versión portable."
+            echo "- **Android:** el \`.apk\`"
+            echo "- **Linux:** \`.AppImage\` (se actualiza solo) o \`.deb\`"
+            if ls out/*-prueba.apk >/dev/null 2>&1; then
+              echo
+              echo "> ⚠️ APK firmado con clave temporal: para actualizarlo habrá que desinstalar. Configura la firma (ver README)."
+            fi
+            echo
+            echo "### Cambios"
+            git log -8 --pretty='- %s'
+          } > notas.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Iker's Music Player $TAG" --notes-file notas.md --latest
+          fi
