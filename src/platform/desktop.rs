@@ -237,8 +237,8 @@ fn root_ready(letter: char) -> bool {
 #[cfg(windows)]
 fn is_usb_bus(letter: char) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
-    use windows_sys::Win32::System::Ioctl::{BusTypeUsb, PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY};
+    use windows_sys::Win32::Storage::FileSystem::{BusTypeUsb, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::Ioctl::{PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY};
     use windows_sys::Win32::System::IO::DeviceIoControl;
     let name: Vec<u16> = format!("\\\\.\\{letter}:").encode_utf16().chain([0]).collect();
     // SAFETY: cadenas terminadas en cero y búferes del tamaño que se indica.
