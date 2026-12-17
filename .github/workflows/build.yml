@@ -140,9 +140,74 @@ jobs:
           name: android
           path: out/*
 
+  n3ds:
+    name: 3ds
+    needs: info
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkitarm:20260610
+    defaults:
+      run:
+        shell: bash
+    env:
+      IKM_VERSION: ${{ needs.info.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests de la lógica
+        working-directory: 3ds
+        run: |
+          command -v gcc >/dev/null || (apt-get update && apt-get install -y gcc libc6-dev)
+          gcc -Wall -D_GNU_SOURCE -o /tmp/t3ds test_core.c source/core.c -lm && /tmp/t3ds
+      - name: Herramientas, bibliotecas y certificados
+        working-directory: 3ds
+        run: |
+          dkp-pacman -S --needed --noconfirm 3ds-curl 3ds-mbedtls 3ds-zlib 3ds-libogg 3ds-libopus 3ds-opusfile 3ds-libvorbisidec || echo "::warning::No se pudieron instalar bibliotecas; se usan las de la imagen"
+          command -v unzip >/dev/null || (apt-get update && apt-get install -y unzip)
+          mkdir -p romfs tools
+          curl -fsSL https://curl.se/ca/cacert.pem -o romfs/cacert.pem
+          grep -q "BEGIN CERTIFICATE" romfs/cacert.pem
+          curl -fsSL https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.3/makerom-v0.18.3-ubuntu_x86_64.zip -o makerom.zip
+          curl -fsSL https://github.com/diasurgical/bannertool/releases/download/1.2.0/bannertool.zip -o bannertool.zip
+          sha256sum -c - <<'SUMS'
+          6f36f77946742d2b8286a92d887e845e06d430998ed4a9c4856d8ea2d4eebd6f  makerom.zip
+          69768596f836acb3e3aeaa66e47c6ba560dde813c6dfcd33c8afc25fe29b7524  bannertool.zip
+          SUMS
+          unzip -o makerom.zip -d tools
+          unzip -o -j bannertool.zip linux-x86_64/bannertool -d tools
+          chmod +x tools/makerom tools/bannertool
+      - name: Compilar
+        working-directory: 3ds
+        run: |
+          if ! make -j4 > build.log 2>&1; then
+            cat build.log
+            grep -E 'error|undefined reference|No such file|No rule' build.log | head -n 15 |
+              while IFS= read -r line; do echo "::error::${line}"; done
+            exit 1
+          fi
+          cat build.log
+          grep -E 'warning:' build.log | grep -v '/vendor/' | head -n 10 |
+            while IFS= read -r line; do echo "::warning::${line}"; done || true
+      - name: CIA
+        working-directory: 3ds
+        run: |
+          # La versión del título crece en cada compilación para instalar encima.
+          n=${GITHUB_RUN_NUMBER}
+          tools/bannertool makebanner -i assets/banner.png -a assets/jingle.wav -o IkersMusic.bnr
+          tools/bannertool makesmdh -s "Iker's Music Player" -l "Música con letras sincronizadas" \
+            -p "Iker's Studio" -i assets/icon.png -f visible,nosavebackups -o IkersMusic.icn
+          tools/makerom -f cia -o IkersMusic.cia -target t -exefslogo \
+            -elf IkersMusic.elf -rsf app.rsf -banner IkersMusic.bnr -icon IkersMusic.icn \
+            -major $((n >> 10)) -minor $(((n >> 4) & 63)) -micro $((n & 15))
+          mkdir out
+          cp IkersMusic.3dsx "out/IkersMusic-$IKM_VERSION.3dsx"
+          cp IkersMusic.cia "out/IkersMusic-$IKM_VERSION.cia"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: 3ds
+          path: 3ds/out/*
+
   release:
     if: needs.info.outputs.publish == 'true'
-    needs: [info, test, desktop, android]
+    needs: [info, test, desktop, android, n3ds]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -1,0 +1,9 @@
+build/
+romfs/
+tools/
+*.3dsx
+*.cia
+*.elf
+*.smdh
+*.bnr
+*.icn
