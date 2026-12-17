@@ -64,12 +64,17 @@ pub fn check(devbuilds: bool) -> Result<Option<Update>, String> {
             Err(e) => return Err(e.to_string()),
         }
     };
+    select(releases, CURRENT, asset_suffix())
+}
+
+/// Elige la actualización: la más nueva de las releases dadas que supere a `current`.
+fn select(releases: Vec<Release>, current: &str, suffix: &str) -> Result<Option<Update>, String> {
     let newest = releases
         .into_iter()
-        .filter(|r| r.assets.iter().any(|a| a.name.ends_with(asset_suffix())))
+        .filter(|r| r.assets.iter().any(|a| a.name.ends_with(suffix)))
         .reduce(|best, r| if is_newer(&r.tag_name, &best.tag_name) { r } else { best });
-    let Some(r) = newest.filter(|r| is_newer(&r.tag_name, CURRENT)) else { return Ok(None) };
-    let Some(a) = r.assets.into_iter().find(|a| a.name.ends_with(asset_suffix())) else {
+    let Some(r) = newest.filter(|r| is_newer(&r.tag_name, current)) else { return Ok(None) };
+    let Some(a) = r.assets.into_iter().find(|a| a.name.ends_with(suffix)) else {
         return Ok(None);
     };
     let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("").to_string();
@@ -162,5 +167,125 @@ pub fn install(file: &Path, reopen: bool) -> Result<bool, String> {
             std::process::Command::new(&current).spawn().map_err(|e| e.to_string())?;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SUFFIX: &str = "-linux-x86_64.AppImage";
+
+    fn release(tag: &str, pre: bool, with_asset: bool, digest: Option<&str>, host: &str) -> Release {
+        let assets = if with_asset {
+            vec![Asset {
+                name: format!("IkersMusic-{tag}{SUFFIX}"),
+                browser_download_url: format!("{host}v{tag}/IkersMusic-{tag}{SUFFIX}"),
+                size: 10,
+                digest: digest.map(str::to_string),
+            }]
+        } else {
+            Vec::new()
+        };
+        Release { tag_name: format!("v{tag}"), prerelease: pre, body: None, assets }
+    }
+
+    fn good(tag: &str, pre: bool) -> Release {
+        release(tag, pre, true, Some(&format!("sha256:{}", "a".repeat(64))), ALLOWED)
+    }
+
+    #[test]
+    fn picks_the_newest_and_skips_what_is_not_newer() {
+        let found = select(vec![good("1.0.0", false), good("1.2.0", false), good("1.1.0", false)], "1.0.0", SUFFIX);
+        assert_eq!(found.unwrap().unwrap().version, "1.2.0");
+        assert!(select(vec![good("1.0.0", false)], "1.0.0", SUFFIX).unwrap().is_none());
+        assert!(select(vec![good("1.0.0", false)], "1.1.0-dev.2", SUFFIX).unwrap().is_none());
+    }
+
+    #[test]
+    fn devbuilds_order_and_flag() {
+        let list = vec![good("1.1.0-dev.1", true), good("1.1.0-dev.3", true), good("1.0.5", false)];
+        let u = select(list, "1.0.5", SUFFIX).unwrap().unwrap();
+        assert_eq!((u.version.as_str(), u.devbuild), ("1.1.0-dev.3", true));
+        // La estable posterior supera a sus devbuilds.
+        let list = vec![good("1.1.0-dev.3", true), good("1.1.0", false)];
+        assert_eq!(select(list, "1.0.5", SUFFIX).unwrap().unwrap().version, "1.1.0");
+    }
+
+    #[test]
+    fn ignores_releases_without_our_file() {
+        let list = vec![release("2.0.0", false, false, None, ALLOWED), good("1.1.0", false)];
+        assert_eq!(select(list, "1.0.0", SUFFIX).unwrap().unwrap().version, "1.1.0");
+    }
+
+    #[test]
+    fn refuses_unverifiable_or_foreign_downloads() {
+        assert!(select(vec![release("1.1.0", false, true, None, ALLOWED)], "1.0.0", SUFFIX).is_err());
+        assert!(select(vec![release("1.1.0", false, true, Some("sha256:abc"), ALLOWED)], "1.0.0", SUFFIX).is_err());
+        let evil = release("1.1.0", false, true, Some(&format!("sha256:{}", "b".repeat(64))), "https://evil.example/");
+        assert!(select(vec![evil], "1.0.0", SUFFIX).is_err());
+    }
+
+    /// Servidor mínimo que responde siempre con `body`; cuenta las peticiones.
+    fn serve(body: Vec<u8>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/IkersMusic-9.9.9-linux-x86_64.AppImage", listener.local_addr().unwrap());
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            for mut conn in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let _ = conn.read(&mut buf);
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&body);
+            }
+        });
+        (url, hits)
+    }
+
+    fn hash(data: &[u8]) -> String {
+        Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn update(url: String, sha256: String, size: u64) -> Update {
+        Update {
+            version: "9.9.9".into(),
+            notes: String::new(),
+            url,
+            name: "IkersMusic-9.9.9-linux-x86_64.AppImage".into(),
+            size,
+            sha256,
+            devbuild: false,
+        }
+    }
+
+    #[test]
+    fn download_verifies_and_reuses() {
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let dir = std::env::temp_dir().join(format!("ikm-upd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (url, hits) = serve(data.clone());
+        let ok = update(url.clone(), hash(&data), data.len() as u64);
+        let mut last = 0.0;
+        let file = download(&ok, &dir, |p| last = p).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), data);
+        assert_eq!(last, 1.0);
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // Ya descargado y correcto: no vuelve a pedirlo.
+        download(&ok, &dir, |_| {}).unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // Huella distinta (archivo manipulado): error y no se queda nada.
+        let _ = std::fs::remove_dir_all(&dir);
+        let bad = update(url, hash(b"otra cosa"), data.len() as u64);
+        assert!(download(&bad, &dir, |_| {}).is_err());
+        assert!(!dir.join(&bad.name).exists());
+        assert!(!dir.join(&bad.name).with_extension("part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
