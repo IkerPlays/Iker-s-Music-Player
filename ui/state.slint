@@ -57,6 +57,8 @@ export global App {
     callback next();
     callback prev();
     callback seek(float);
+    // Saltar segundos hacia delante o atrás.
+    callback nudge(int);
     callback set-volume(float);
     callback toggle-shuffle();
     callback cycle-repeat();

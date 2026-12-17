@@ -130,13 +130,38 @@ export component AppWindow inherits Window {
     property <length> left: self.safe-area-insets.left;
     property <length> right: self.safe-area-insets.right;
 
+    property <float> before-mute: 0;
+    property <int> search-request: 0;
+    forward-focus: keys;
+
+    // Envuelve todo: las teclas que nadie usa llegan aquí.
     keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
         key-pressed(e) => {
-            if (e.text == Key.Escape) { App.close-overlay(); return accept; }
+            if (e.text == Key.Escape) { App.close-overlay(); keys.focus(); return accept; }
+            if (e.modifiers.control) {
+                if (e.text == "f" || e.text == "F") { App.open = false; root.search-request += 1; return accept; }
+                if (e.text == Key.LeftArrow) { App.prev(); return accept; }
+                if (e.text == Key.RightArrow) { App.next(); return accept; }
+                return reject;
+            }
             if (e.text == " ") { App.toggle(); return accept; }
+            if (e.text == Key.LeftArrow) { App.nudge(-5); return accept; }
+            if (e.text == Key.RightArrow) { App.nudge(5); return accept; }
+            if (e.text == Key.UpArrow) { App.set-volume(min(1, App.volume + 0.05)); return accept; }
+            if (e.text == Key.DownArrow) { App.set-volume(max(0, App.volume - 0.05)); return accept; }
+            if (e.text == "m") {
+                if (App.volume > 0) { root.before-mute = App.volume; App.set-volume(0); }
+                else { App.set-volume(root.before-mute > 0 ? root.before-mute : 0.85); }
+                return accept;
+            }
+            if (e.text == "s") { App.toggle-shuffle(); return accept; }
+            if (e.text == "r") { App.cycle-repeat(); return accept; }
+            if (e.text == "f") { App.favorite(""); return accept; }
+            if (e.text == "l" && App.has-track) { App.open = !App.open; App.tab = 1; return accept; }
             reject
         }
-    }
 
     HorizontalLayout {
         x: root.left;
@@ -163,7 +188,12 @@ export component AppWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 padding-bottom: 6px;
-                LineEdit { placeholder-text: "Buscar"; edited(t) => { App.search(t); } }
+                LineEdit {
+                    placeholder-text: "Buscar";
+                    edited(t) => { App.search(t); }
+                    property <int> request: root.search-request;
+                    changed request => { self.focus(); }
+                }
             }
             Rectangle {
                 vertical-stretch: 1;
@@ -233,5 +263,6 @@ export component AppWindow inherits Window {
         border-radius: 20px;
         background: #2b2f42f0;
         note := Text { text: App.toast; color: Theme.text; font-size: 13px; overflow: elide; width: parent.width - 24px; horizontal-alignment: center; }
+    }
     }
 }

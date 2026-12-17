@@ -844,6 +844,11 @@ impl Controller {
             let d = a.duration();
             a.platform.player().seek(f as f64 * d);
         });
+        on!(on_nudge, |a, secs: i32| {
+            let end = a.duration();
+            let to = (a.platform.player().state().position + secs as f64).max(0.0);
+            a.platform.player().seek(if end > 0.0 { to.min(end) } else { to });
+        });
         on!(on_set_volume, |a, v: f32| {
             a.settings.volume = v;
             a.platform.player().set_volume(v);

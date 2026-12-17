@@ -9,14 +9,17 @@ use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, SampleRate, Source
 use std::collections::HashMap;
 use std::num::NonZero;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use rodio::cpal::ErrorKind;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 #[derive(Default)]
 struct Shared {
     gains: [AtomicU32; 5],
     gains_version: AtomicU32,
     levels: [AtomicU32; BARS],
+    /// La salida de audio ha dejado de funcionar y hay que abrir otra.
+    lost: AtomicBool,
 }
 
 const EQ_FREQS: [f32; 5] = [60.0, 230.0, 910.0, 3600.0, 14000.0];
@@ -169,6 +172,10 @@ pub struct DesktopPlayer {
     volume: f32,
     duration: f64,
     failures: usize,
+    /// Posición y si sonaba cuando se perdió la salida; y último intento.
+    recover: Option<(f64, bool, Instant)>,
+    /// Última posición vista y desde cuándo no cambia.
+    moving: (f64, Instant),
 }
 
 impl DesktopPlayer {
@@ -182,6 +189,8 @@ impl DesktopPlayer {
             volume: 1.0,
             duration: 0.0,
             failures: 0,
+            recover: None,
+            moving: (0.0, Instant::now()),
         }
     }
 
@@ -192,7 +201,16 @@ impl DesktopPlayer {
     /// Abre la salida de audio solo cuando hace falta.
     fn output(&mut self) -> Option<&MixerDeviceSink> {
         if self.sink.is_none() {
-            let mut sink = DeviceSinkBuilder::open_default_sink().ok()?;
+            let shared = self.shared.clone();
+            let on_error = move |e: rodio::cpal::Error| {
+                if matches!(e.kind(), ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::HostUnavailable) {
+                    shared.lost.store(true, Relaxed);
+                }
+            };
+            let mut sink = DeviceSinkBuilder::from_default_device()
+                .and_then(|b| b.with_error_callback(on_error).open_sink_or_fallback())
+                .or_else(|_| DeviceSinkBuilder::open_default_sink())
+                .ok()?;
             sink.log_on_drop(false);
             self.sink = Some(sink);
         }
@@ -230,6 +248,7 @@ impl DesktopPlayer {
 
     /// Carga la canción actual, saltando las que no se puedan abrir.
     fn load_or_skip(&mut self, position: f64, play: bool) {
+        self.recover = None;
         while !self.load(position, play) {
             self.failures += 1;
             if self.failures >= self.queue.items().len().min(10) || self.queue.next(false).is_none() {
@@ -267,6 +286,28 @@ impl DesktopPlayer {
 
     /// Hay que llamarlo a menudo: pasa a la siguiente al terminar.
     pub fn tick(&mut self) {
+        // Hay fallos que el sistema no avisa: la posición se queda quieta.
+        let position = self.deck.as_ref().map(|d| d.get_pos().as_secs_f64()).unwrap_or(0.0);
+        if !self.playing() || position != self.moving.0 {
+            self.moving = (position, Instant::now());
+        }
+        let stuck = self.moving.1.elapsed() >= Duration::from_secs(3);
+        if (self.shared.lost.swap(false, Relaxed) || stuck) && self.recover.is_none() {
+            self.moving.1 = Instant::now();
+            if let Some(d) = &self.deck {
+                self.recover = Some((d.get_pos().as_secs_f64(), self.playing(), Instant::now()));
+            }
+            self.deck = None;
+            self.sink = None;
+        }
+        // Auriculares desconectados, cambio de salida...: se vuelve a abrir.
+        if let Some((position, play, since)) = self.recover {
+            if since.elapsed() >= Duration::from_secs(1) {
+                self.sink = None;
+                self.recover = if self.load(position, play) { None } else { Some((position, play, Instant::now())) };
+            }
+            return;
+        }
         if self.deck.as_ref().is_some_and(|d| d.empty()) {
             if self.queue.next(true).is_some() {
                 self.load_or_skip(0.0, true);
