@@ -210,4 +210,47 @@ mod tests {
         a.retain(|i| i != "1");
         assert_eq!(a.current(), Some("3"));
     }
+
+    /// Mezcla operaciones al azar y comprueba que la cola nunca se corrompe.
+    #[test]
+    fn random_operations_keep_invariants() {
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rand = move |n: usize| {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng % n.max(1) as u64) as usize
+        };
+        for round in 0..200 {
+            let mut q = Queue::default();
+            q.shuffle = round % 2 == 0;
+            q.set((0..rand(12)).map(|i| format!("s{i}")).collect(), rand(14));
+            let mut next_id = 100;
+            for _ in 0..60 {
+                match rand(10) {
+                    0 => { q.next(rand(2) == 0); }
+                    1 => { q.prev(); }
+                    2 => { q.jump(rand(15)); }
+                    3 => q.set_shuffle(rand(2) == 0),
+                    4 => { q.play_next(format!("n{next_id}")); next_id += 1; }
+                    5 => { q.add(format!("n{next_id}")); next_id += 1; }
+                    6 => q.remove(rand(15)),
+                    7 => { let m = rand(3) + 2; q.retain(|i| i.len() % m != 0); }
+                    8 => q.repeat = q.repeat.cycle(),
+                    _ => { let n = rand(8); q.set((0..n).map(|i| format!("t{i}")).collect(), rand(9)); }
+                }
+                if q.is_empty() {
+                    assert_eq!(q.current(), None);
+                } else {
+                    assert!(q.pos() < q.items().len(), "pos fuera de rango");
+                    assert!(q.current().is_some());
+                }
+                let mut a: Vec<_> = q.items().to_vec();
+                let mut b: Vec<_> = q.original.clone();
+                a.sort();
+                b.sort();
+                assert_eq!(a, b, "items y orden original deben tener las mismas canciones");
+            }
+        }
+    }
 }
