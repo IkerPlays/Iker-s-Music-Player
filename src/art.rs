@@ -70,3 +70,42 @@ fn accent_of(img: &image::RgbaImage) -> (u8, u8, u8) {
     let [r, g, b] = c.map(|v| (v * k).min(255.0) as u8);
     (r, g, b)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+        let img = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba(f(x, y)));
+        let mut out = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn colorful_cover_gets_a_matching_accent_and_square_art() {
+        let art = make(&png(300, 200, |_, _| [220, 30, 40, 255])).unwrap();
+        assert_eq!((art.cover.width(), art.cover.height()), (200, 200));
+        assert!(art.accent.0 > art.accent.1 && art.accent.0 > art.accent.2, "{:?}", art.accent);
+        // Las esquinas quedan transparentes y el centro opaco.
+        let px = art.cover.as_slice();
+        assert_eq!(px[0].a, 0);
+        assert_eq!(px[100 * 200 + 100].a, 255);
+    }
+
+    #[test]
+    fn gray_cover_keeps_default_accent() {
+        let art = make(&png(64, 64, |_, _| [128, 128, 128, 255])).unwrap();
+        assert_eq!(art.accent, (124, 108, 255));
+    }
+
+    #[test]
+    fn tiny_huge_and_garbage_images() {
+        assert!(make(&png(1, 1, |_, _| [255, 0, 0, 255])).is_some());
+        assert!(make(&png(2, 700, |_, _| [0, 255, 0, 255])).is_some());
+        assert!(make(&png(1000, 1000, |x, y| [(x % 256) as u8, (y % 256) as u8, 0, 255])).unwrap().cover.width() <= 512);
+        assert!(make(&[]).is_none());
+        assert!(make(b"no soy una imagen").is_none());
+        assert!(make(&png(10, 10, |_, _| [1, 2, 3, 255])[..30]).is_none());
+    }
+}
