@@ -6,7 +6,6 @@ name: Compilar
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -31,7 +30,8 @@ jobs:
           version=$(tr -d ' \r\n' < VERSION)
           echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$' || { echo "::error::VERSION no válida"; exit 1; }
           publish=false
-          if [ "$GITHUB_REF" = refs/heads/main ] && ! gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then publish=true; fi
+          # Mientras exista el archivo .hold no se publica nada.
+          if [ ! -f .hold ] && [ "$GITHUB_REF" = refs/heads/main ] && ! gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then publish=true; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
@@ -91,8 +91,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IKM_VERSION: ${{ needs.info.outputs.version }}
-      # Fijadas: sin esto Slint coge la más alta que traiga el runner.
-      ANDROID_PLATFORM: android-36
       ANDROID_BUILD_TOOLS_VERSION: 36.0.0
     steps:
       - uses: actions/checkout@v7
@@ -111,6 +109,9 @@ jobs:
         run: |
           set +e +o pipefail
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          # cargo-ndk pone ANDROID_PLATFORM=26; el Java de Slint se compila con este.
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          [ -f "$ANDROID_JAR" ] || { echo "::error::Falta $ANDROID_JAR"; exit 1; }
           cargo ndk -t arm64-v8a -t armeabi-v7a -P 26 -o android/app/src/main/jniLibs build --release --lib 2>&1 | tee log.txt
           r=${PIPESTATUS[0]}; [ $r = 0 ] || echo "::error::$(grep -v 'cargo:' log.txt | tail -n 45 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; exit $r
       - name: APK
