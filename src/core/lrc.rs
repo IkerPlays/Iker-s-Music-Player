@@ -12,7 +12,7 @@ fn parse_stamp(s: &str) -> Option<i64> {
     let min: i64 = min.trim().parse().ok()?;
     let rest = rest.replacen(':', ".", 1);
     let secs: f64 = rest.trim().parse().ok()?;
-    if min < 0 || !(0.0..60.0).contains(&secs) {
+    if !(0..=100_000).contains(&min) || !(0.0..60.0).contains(&secs) {
         return None;
     }
     Some(min * 60_000 + (secs * 1000.0).round() as i64)
@@ -50,7 +50,7 @@ pub fn parse(text: &str) -> Vec<Line> {
             if let Some(ms) = parse_stamp(tag) {
                 stamps.push(ms);
             } else if let Some(v) = tag.strip_prefix("offset:") {
-                offset = v.trim().parse().unwrap_or(0);
+                offset = v.trim().parse::<i64>().unwrap_or(0).clamp(-3_600_000, 3_600_000);
             } else if stamps.is_empty() && !tag.contains(':') {
                 break; // "[Estribillo]" es texto, no una etiqueta.
             }
@@ -84,5 +84,33 @@ mod tests {
         assert_eq!(l[2].ms, 30_000);
         assert_eq!(active(&l, 0), None);
         assert_eq!(active(&l, 19_500), Some(1));
+    }
+
+    #[test]
+    fn hostile_input_does_not_panic() {
+        for t in [
+            "[99999999999999999999:00]x",
+            "[9223372036854775807:59.999]x",
+            "[offset:-9223372036854775808][00:01]x",
+            "[offset:9223372036854775807][00:01]x",
+            "[00:10.00",
+            "[[[[00:10]]]]",
+            "<00:01 sin cerrar",
+            "[00:nan]x",
+            "[00:inf]x",
+            "\u{feff}[00:05]ñandú \u{1F600}",
+            "",
+        ] {
+            let l = parse(t);
+            assert!(l.iter().all(|x| x.ms >= 0));
+        }
+        assert_eq!(parse("\u{feff}[00:05]ñandú").len(), 1);
+    }
+
+    #[test]
+    fn section_headers_are_text_and_colon_tags_are_metadata() {
+        let l = parse("[Estribillo]\n[ti:Título]\n[00:01.5]a");
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0], Line { ms: 1_500, text: "a".into() });
     }
 }
