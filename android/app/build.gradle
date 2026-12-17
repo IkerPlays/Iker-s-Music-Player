@@ -28,6 +28,11 @@ android {
         }
     }
 
+    // Las bibliotecas nativas se extraen al instalar (APK más pequeño).
+    packaging {
+        jniLibs { useLegacyPackaging true }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
