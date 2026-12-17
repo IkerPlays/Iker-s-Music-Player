@@ -200,6 +200,13 @@ static void rescan(void)
     free(order);
     list = malloc((size_t)(g_songCount + 1) * sizeof(int));
     order = malloc((size_t)(g_songCount + 1) * sizeof(int));
+    if (!list || !order) {
+        /* Sin memoria: mejor una lista vacía que cerrarse. */
+        free(list);
+        free(order);
+        list = order = NULL;
+        g_songCount = 0;
+    }
     rebuild_list();
 }
 
