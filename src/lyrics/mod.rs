@@ -256,7 +256,7 @@ pub fn search(req: &Request) -> Outcome {
                         .iter()
                         .map(|q| matching::score(q, &o.title, &o.artist, matching::classify(duration, o.duration)))
                         .fold(0.0, f64::max);
-                    (score >= matching::ACCEPT).then(|| (score, Query { title: o.title, artist: o.artist }))
+                    (score >= matching::ACCEPT).then_some((score, Query { title: o.title, artist: o.artist }))
                 })
                 .collect();
             official.sort_by(|a, b| b.0.total_cmp(&a.0));

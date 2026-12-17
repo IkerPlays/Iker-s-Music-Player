@@ -115,7 +115,7 @@ fn trim_tails(s: &str) -> String {
                 continue 'again;
             }
         }
-        while words.len() > 1 && matches!(words[words.len() - 1], "-" | "|" | "·" | "–" | "—") {
+        if words.len() > 1 && matches!(words[words.len() - 1], "-" | "|" | "·" | "–" | "—") {
             words.pop();
             continue 'again;
         }
