@@ -1,0 +1,37 @@
+#include "source/core.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static int has(Query *q, int n, const char *t, const char *a)
+{
+    for (int i = 0; i < n; i++)
+        if (!strcasecmp(q[i].title, t) && !strcasecmp(q[i].artist, a)) return 1;
+    return 0;
+}
+
+int main(void)
+{
+    Lrc l;
+    assert(lrc_parse("[offset:500]\n[00:10.00][00:30.50]hola\n[00:20]adios\r\n", &l));
+    assert(l.count == 3 && l.lines[0].ms == 9500 && !strcmp(l.lines[1].text, "adios"));
+    assert(lrc_active(&l, 0) == -1 && lrc_active(&l, 20000) == 1);
+    lrc_free(&l);
+
+    Query q[MAX_QUERIES];
+    int n = text_queries("", "", "01. Luis Fonsi - Despacito ft. Daddy Yankee (Official Video).mp3", q);
+    assert(has(q, n, "Despacito", "Luis Fonsi"));
+    n = text_queries("", "<unknown>", "y2mate.com_Quevedo_-_Columbia_letra_acortada.mp3", q);
+    assert(has(q, n, "Columbia", "Quevedo"));
+
+    assert(text_similarity("Despaci", "Despacito") > 0.8f);
+    assert(text_similarity("Corazón partío", "corazon partio") > 0.99f);
+    Query c = { "Columbia", "Quevedo" };
+    assert(text_score(&c, "Columbia", "Quevedo", 95, 190) >= SCORE_ACCEPT);
+    assert(text_score(&c, "Yellow", "Quevedo", 190, 190) == 0);
+
+    assert(version_newer("v1.0.10", "1.0.9") && version_newer("1.1.0", "1.1.0-dev.4"));
+    assert(version_newer("1.1.0-dev.1", "1.0.0") && !version_newer("v1.0.0", "1.0.0"));
+    puts("core 3DS: bien");
+    return 0;
+}
