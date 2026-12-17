@@ -2,7 +2,17 @@
 //! cuál es la canción original; NetEase (API no oficial) es el último recurso.
 
 use crate::http::get_json;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+
+/// `null` (o ausente) valen como el valor por defecto; un solo campo raro no debe tirar la respuesta.
+fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Ok(Option::<T>::deserialize(d).unwrap_or_default().unwrap_or_default())
+}
+
+/// Lee cada fila por separado: las que no encajan se descartan y el resto se aprovecha.
+fn rows<T: serde::de::DeserializeOwned>(values: Vec<serde_json::Value>) -> Vec<T> {
+    values.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect()
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Candidate {
@@ -25,14 +35,17 @@ pub struct Original {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LrcLib {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     track_name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     artist_name: String,
+    #[serde(default, deserialize_with = "nullable")]
     duration: Option<f64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     instrumental: bool,
+    #[serde(default, deserialize_with = "nullable")]
     plain_lyrics: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
     synced_lyrics: Option<String>,
 }
 
@@ -52,17 +65,17 @@ impl From<LrcLib> for Candidate {
 
 pub fn lrclib_search(title: &str, artist: &str) -> Result<Vec<Candidate>, ureq::Error> {
     let url = "https://lrclib.net/api/search";
-    let rows: Vec<LrcLib> = if artist.is_empty() {
+    let found: Vec<serde_json::Value> = if artist.is_empty() {
         get_json(url, &[("q", title)], None)?
     } else {
         get_json(url, &[("track_name", title), ("artist_name", artist)], None)?
     };
-    Ok(rows.into_iter().map(Into::into).collect())
+    Ok(rows::<LrcLib>(found).into_iter().map(Into::into).collect())
 }
 
 pub fn lrclib_free(text: &str) -> Result<Vec<Candidate>, ureq::Error> {
-    let rows: Vec<LrcLib> = get_json("https://lrclib.net/api/search", &[("q", text)], None)?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    let found: Vec<serde_json::Value> = get_json("https://lrclib.net/api/search", &[("q", text)], None)?;
+    Ok(rows::<LrcLib>(found).into_iter().map(Into::into).collect())
 }
 
 /// Catálogo de iTunes: convierte un nombre a medias en título/artista oficiales.
@@ -70,24 +83,24 @@ pub fn itunes(term: &str) -> Result<Vec<Original>, ureq::Error> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Item {
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         track_name: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         artist_name: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         track_time_millis: f64,
     }
     #[derive(Deserialize)]
     struct Page {
-        results: Vec<Item>,
+        #[serde(default)]
+        results: Vec<serde_json::Value>,
     }
     let page: Page = get_json(
         "https://itunes.apple.com/search",
         &[("term", term), ("entity", "song"), ("limit", "8")],
         None,
     )?;
-    Ok(page
-        .results
+    Ok(rows::<Item>(page.results)
         .into_iter()
         .map(|i| Original { title: i.track_name, artist: i.artist_name, duration: i.track_time_millis / 1000.0 })
         .collect())
@@ -105,27 +118,27 @@ const NETEASE_REF: Option<&str> = Some("https://music.163.com/");
 pub fn netease_search(text: &str) -> Result<Vec<NetEaseSong>, ureq::Error> {
     #[derive(Deserialize)]
     struct Artist {
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         name: String,
     }
     #[derive(Deserialize)]
     struct Song {
         id: u64,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         name: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         artists: Vec<Artist>,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         duration: f64,
     }
     #[derive(Deserialize, Default)]
     struct Res {
-        #[serde(default)]
-        songs: Vec<Song>,
+        #[serde(default, deserialize_with = "nullable")]
+        songs: Vec<serde_json::Value>,
     }
     #[derive(Deserialize)]
     struct Page {
-        #[serde(default)]
+        #[serde(default, deserialize_with = "nullable")]
         result: Res,
     }
     let page: Page = get_json(
@@ -133,9 +146,7 @@ pub fn netease_search(text: &str) -> Result<Vec<NetEaseSong>, ureq::Error> {
         &[("s", text), ("type", "1"), ("limit", "10")],
         NETEASE_REF,
     )?;
-    Ok(page
-        .result
-        .songs
+    Ok(rows::<Song>(page.result.songs)
         .into_iter()
         .map(|s| NetEaseSong {
             id: s.id,
@@ -208,4 +219,42 @@ pub fn lyrica(base: &str, title: &str, artist: &str) -> Result<Option<Candidate>
             source: "Lyrica",
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn one_bad_row_does_not_lose_the_rest() {
+        let values = vec![
+            json!({"trackName": "Despacito", "artistName": "Luis Fonsi", "duration": 229.0, "syncedLyrics": "[00:01.00]hola", "plainLyrics": null}),
+            json!({"trackName": null, "artistName": null, "duration": null, "instrumental": null}),
+            json!({"trackName": 5, "duration": "no"}),
+            json!("basura"),
+            json!({"trackName": "Otra", "artistName": "X", "instrumental": true}),
+        ];
+        let found: Vec<Candidate> = rows::<LrcLib>(values).into_iter().map(Into::into).collect();
+        // Solo se pierde la fila que no es un objeto; las de campos raros quedan vacías (puntúan 0).
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert_eq!(found[0].title, "Despacito");
+        assert_eq!(found[0].synced.as_deref(), Some("[00:01.00]hola"));
+        assert!(found[0].plain.is_none());
+        assert_eq!(found[1].title, "");
+        assert_eq!(found[2].title, "");
+        assert!(found[3].instrumental);
+    }
+
+    #[test]
+    fn netease_rows_tolerate_nulls() {
+        #[derive(Deserialize)]
+        struct Artist {
+            #[serde(default, deserialize_with = "nullable")]
+            name: String,
+        }
+        let artists: Vec<Artist> = rows(vec![json!({"name": null}), json!({"name": "A"}), json!(3)]);
+        assert_eq!(artists.len(), 2);
+        assert_eq!(artists[1].name, "A");
+    }
 }
