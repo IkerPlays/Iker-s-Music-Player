@@ -222,8 +222,7 @@ mod tests {
             (rng % n.max(1) as u64) as usize
         };
         for round in 0..200 {
-            let mut q = Queue::default();
-            q.shuffle = round % 2 == 0;
+            let mut q = Queue { shuffle: round % 2 == 0, ..Default::default() };
             q.set((0..rand(12)).map(|i| format!("s{i}")).collect(), rand(14));
             let mut next_id = 100;
             for _ in 0..60 {
