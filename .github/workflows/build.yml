@@ -39,10 +39,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: rustup default stable && rustup update stable
       - name: Dependencias
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-dev cmake
       - name: Tests
-        run: cargo test --lib 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A8 -E '^error|panicked' log.txt | head -40 | sed 's/^/::error::/'; exit $r
+        run: set +e +o pipefail; cargo test --lib 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A8 -E '^error|panicked' log.txt | head -40 | sed 's/^/::error::/'; exit $r
         shell: bash
       - name: Letras con los servicios reales
         continue-on-error: true
@@ -59,12 +60,13 @@ jobs:
       IKM_VERSION: ${{ needs.info.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - run: rustup default stable && rustup update stable
       - name: Dependencias (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-dev cmake
       - name: Compilar
         shell: bash
-        run: cargo build --release --bin ikers-music 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A12 -E '^error' log.txt | head -60 | sed 's/^/::error::/'; exit $r
+        run: set +e +o pipefail; cargo build --release --bin ikers-music 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A12 -E '^error' log.txt | head -60 | sed 's/^/::error::/'; exit $r
       - name: Instalador (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -95,11 +97,13 @@ jobs:
           java-version: 21
       - name: Herramientas
         run: |
+          rustup default stable && rustup update stable
           rustup target add aarch64-linux-android armv7-linux-androideabi
           cargo install cargo-ndk --locked
       - name: Biblioteca nativa
         shell: bash
         run: |
+          set +e +o pipefail
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cargo ndk -t arm64-v8a -t armeabi-v7a -P 26 -o android/app/src/main/jniLibs build --release --lib 2>&1 | tee log.txt
           r=${PIPESTATUS[0]}; grep -A12 -E '^error' log.txt | head -60 | sed 's/^/::error::/'; exit $r
@@ -119,6 +123,7 @@ jobs:
           fi
           # Siempre creciente, y mayor que los APK 1.0.x anteriores.
           export IKM_VERSION_CODE=$((2000000 + GITHUB_RUN_NUMBER))
+          set +e +o pipefail
           (cd android && ./gradlew --no-daemon assembleRelease) 2>&1 | tee gradle.txt
           r=${PIPESTATUS[0]}; grep -E '^(e:|error)|\.java:[0-9]+|What went wrong' -A3 gradle.txt | head -40 | sed 's/^/::error::/'
           [ $r = 0 ] || exit $r
