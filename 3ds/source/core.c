@@ -10,8 +10,8 @@
 static bool stamp(const char *s, const char *end, int *ms)
 {
     int min = 0, digits = 0;
-    while (s < end && isdigit((unsigned char)*s)) min = min * 10 + (*s++ - '0'), digits++;
-    if (!digits || s >= end || *s++ != ':') return false;
+    while (s < end && isdigit((unsigned char)*s) && digits < 5) min = min * 10 + (*s++ - '0'), digits++;
+    if (!digits || min > 9999 || s >= end || *s++ != ':') return false;
     char buf[16];
     size_t n = (size_t)(end - s);
     if (!n || n >= sizeof(buf)) return false;
@@ -29,7 +29,7 @@ static bool stamp(const char *s, const char *end, int *ms)
 static int by_time(const void *a, const void *b)
 {
     const LrcLine *x = a, *y = b;
-    return x->ms - y->ms;
+    return (x->ms > y->ms) - (x->ms < y->ms);
 }
 
 bool lrc_parse(const char *text, Lrc *out)
@@ -49,7 +49,7 @@ bool lrc_parse(const char *text, Lrc *out)
             if (stamp(p + 1, close, &ms)) {
                 if (n < 16) stamps[n++] = ms;
             } else if (!strncmp(p + 1, "offset:", 7)) {
-                offset = atoi(p + 8);
+                offset = atoi(p + 8), offset = offset > 3600000 ? 3600000 : offset < -3600000 ? -3600000 : offset;
             } else if (!memchr(p, ':', (size_t)(close - p))) {
                 break;
             }

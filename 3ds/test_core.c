@@ -18,6 +18,23 @@ int main(void)
     assert(lrc_active(&l, 0) == -1 && lrc_active(&l, 20000) == 1);
     lrc_free(&l);
 
+    {
+        const char *hostile[] = {
+            "[99999999999999999999:00]x", "[2147483647:59.9]x", "[offset:-2147483648][00:01]x",
+            "[offset:2147483647][00:01]x", "[00:10.00", "[[[[00:10]]]]", "[00:nan]x", "[00:inf]x",
+            "[00:01][00:02][00:03][00:04][00:05][00:06][00:07][00:08][00:09][00:10][00:11][00:12][00:13][00:14][00:15][00:16][00:17][00:18]x",
+            "", "\n\n\n", "[00:00]", "[00:01]\xff\xfe\x80", NULL };
+        for (int i = 0; hostile[i]; i++) {
+            Lrc h;
+            lrc_parse(hostile[i], &h);
+            for (int k = 0; k < h.count; k++) assert(h.lines[k].ms >= 0);
+            lrc_active(&h, 5000);
+            lrc_free(&h);
+        }
+        assert(lrc_parse("[00:02]b\n[00:01]a", &l) && l.lines[0].ms == 1000);
+        lrc_free(&l);
+    }
+
     Query q[MAX_QUERIES];
     int n = text_queries("", "", "01. Luis Fonsi - Despacito ft. Daddy Yankee (Official Video).mp3", q);
     assert(has(q, n, "Despacito", "Luis Fonsi"));
