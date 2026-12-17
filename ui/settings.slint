@@ -67,6 +67,7 @@ export component SettingsView inherits ScrollView {
 
         Card {
             title: "Aspecto y sistema";
+            if !App.android: Toggle { label: "Usar la tarjeta gráfica"; hint: "Sombras y animaciones más finas, pero gasta más. Se aplica al reiniciar"; checked <=> App.gpu; toggled => { App.settings-changed(); } }
             Toggle { label: "Animaciones"; checked <=> App.animations; toggled => { App.settings-changed(); } }
             Toggle { label: "Colores según la carátula"; checked <=> App.accent-from-cover; toggled => { App.settings-changed(); } }
             if !App.android: Toggle { label: "Seguir sonando al cerrar la ventana"; hint: "La app se queda en la bandeja del sistema"; checked <=> App.close-to-tray; toggled => { App.settings-changed(); } }

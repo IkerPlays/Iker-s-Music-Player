@@ -7,9 +7,9 @@ import { LyricsView } from "lyrics.slint";
 
 export component Cover inherits Rectangle {
     in property <length> glyph: self.width * 0.4;
-    clip: true;
-    background: Theme.raised;
+    background: App.has-cover ? #00000000 : Theme.raised;
     if !App.has-cover: Rectangle {
+        border-radius: root.border-radius;
         background: @linear-gradient(135deg, Theme.accent 0%, Theme.raised 100%);
         Icon { commands: Icons.note; tint: #ffffffd0; width: root.glyph; height: self.width; }
     }
@@ -45,6 +45,7 @@ component Stage inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - 56px - self.height) / 2;
         border-radius: 28px;
+        background: App.has-cover ? #00000000 : Theme.raised;
         drop-shadow-blur: App.playing ? 36px : 14px;
         drop-shadow-color: Theme.accent.with-alpha(0.45);
         drop-shadow-offset-y: 12px;
@@ -68,6 +69,8 @@ component Stage inherits Rectangle {
 }
 
 component Controls inherits VerticalLayout {
+    vertical-stretch: 0;
+    alignment: end;
     padding-left: 24px;
     padding-right: 24px;
     padding-bottom: 14px;
@@ -158,12 +161,12 @@ export component NowPlaying inherits Rectangle {
             if root.wide: VerticalLayout {
                 width: root.width * 0.46;
                 Stage { vertical-stretch: 1; }
-                Controls { }
+                Controls { height: self.preferred-height; }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
                 Panel { vertical-stretch: 1; tab: root.wide && App.tab == 0 ? 1 : App.tab; }
-                if !root.wide: Controls { }
+                if !root.wide: Controls { height: self.preferred-height; }
             }
         }
     }

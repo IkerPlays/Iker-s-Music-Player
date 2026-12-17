@@ -2493,6 +2493,7 @@ dependencies = [
  "jni 0.21.1",
  "lofty",
  "log",
+ "raw-window-handle",
  "rfd",
  "rodio",
  "serde",

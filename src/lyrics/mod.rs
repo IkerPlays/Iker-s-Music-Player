@@ -40,12 +40,30 @@ pub struct Lyrics {
 }
 
 impl Lyrics {
+    /// Letra que venía con el archivo (.lrc o etiquetas).
+    pub fn local(synced: Vec<lrc::Line>, text: String, duration: f64) -> Lyrics {
+        let plain = if synced.is_empty() { text } else { String::new() };
+        let version = Version {
+            title: String::new(),
+            artist: String::new(),
+            source: "Del archivo".into(),
+            duration,
+            length: Length::Exact,
+            score: 1.0,
+            synced,
+            plain,
+            instrumental: false,
+        };
+        Lyrics { version: CACHE_VERSION, versions: vec![version], ..Default::default() }
+    }
+
     pub fn current(&self) -> Option<&Version> {
         self.versions.get(self.chosen)
     }
 
-    /// Líneas con los tiempos ya ajustados a este archivo.
-    pub fn timeline(&self, duration: f64) -> Vec<lrc::Line> {
+    /// Líneas con los tiempos ya ajustados a este archivo, junto a su índice
+    /// original (hace falta para fijar puntos a mano).
+    pub fn timeline(&self, duration: f64) -> Vec<(usize, lrc::Line)> {
         let Some(v) = self.current() else { return Vec::new() };
         let mut anchors = self.anchors.clone();
         anchors.sort_unstable();
@@ -63,7 +81,7 @@ impl Lyrics {
                     .and_then(|&(line, ms)| v.synced.get(line).map(|x| ms - x.ms))
                     .unwrap_or(self.offset_ms);
                 let ms = l.ms + shift;
-                (ms > -1500 && ms < end).then(|| lrc::Line { ms: ms.max(0), text: l.text.clone() })
+                (ms > -1500 && ms < end).then(|| (i, lrc::Line { ms: ms.max(0), text: l.text.clone() }))
             })
             .collect()
     }
@@ -365,8 +383,8 @@ mod tests {
         let mut l = lyrics();
         l.offset_ms = -20_000;
         let t = l.timeline(25.0);
-        assert_eq!(t.first().unwrap().text, "l2");
-        assert_eq!(t.last().unwrap().text, "l4");
+        assert_eq!(t.first().unwrap().1.text, "l2");
+        assert_eq!(t.last().unwrap().1.text, "l4");
     }
 
     #[test]
@@ -374,9 +392,9 @@ mod tests {
         let mut l = lyrics();
         l.anchors = vec![(3, 22_000), (1, 8_000)];
         let t = l.timeline(100.0);
-        assert_eq!(t[0].ms, 8_000);
-        assert_eq!(t[1].ms, 18_000);
-        assert_eq!(t[2].ms, 22_000);
-        assert_eq!(t[3].ms, 32_000);
+        assert_eq!(t[0].1.ms, 8_000);
+        assert_eq!(t[1].1.ms, 18_000);
+        assert_eq!(t[2].1.ms, 22_000);
+        assert_eq!(t[3].1.ms, 32_000);
     }
 }
