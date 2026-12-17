@@ -95,9 +95,7 @@ mod tests {
     fn roundtrip_and_partial_files() {
         let d = dir("rt");
         let path = d.join("ajustes.json");
-        let mut s = Settings::default();
-        s.volume = 0.3;
-        s.folders.push("/musica".into());
+        let s = Settings { volume: 0.3, folders: vec!["/musica".into()], ..Default::default() };
         save(&path, &s);
         assert!(!path.with_extension("tmp").exists());
         let back: Settings = load(&path);
