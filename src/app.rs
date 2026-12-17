@@ -1,0 +1,1030 @@
+//! Controlador: une la interfaz con el reproductor, la biblioteca y las letras.
+
+use crate::core::queue::Repeat;
+use crate::core::{lrc, matching};
+use crate::library::{self, Track};
+use crate::lyrics::{self, Lyrics};
+use crate::platform::{Event, Platform};
+use crate::settings::{self, Session, Settings};
+use crate::updater::{self, Update};
+use crate::{art, decode, ui, AppWindow};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+enum Msg {
+    Library(Vec<Track>),
+    Art(String, Option<art::Art>),
+    Lyrics(String, Box<Option<Lyrics>>, &'static str),
+    Envelope(String, Vec<f32>),
+    Update(Result<Option<Update>, String>, bool),
+    UpdateProgress(f32),
+    UpdateReady(Result<PathBuf, String>),
+}
+
+struct App {
+    window: slint::Weak<AppWindow>,
+    platform: Platform,
+    settings: Settings,
+    session: Session,
+    data: PathBuf,
+    tracks: Vec<Track>,
+    by_id: HashMap<String, usize>,
+    shown: Vec<usize>,
+    favorites: HashSet<String>,
+    query: String,
+    group: String,
+    tx: Sender<Msg>,
+    rx: Receiver<Msg>,
+    // Canción actual.
+    current: Option<String>,
+    was_playing: bool,
+    queue_dirty: bool,
+    cache: std::sync::Arc<lyrics::Cache>,
+    lyrics: Option<Lyrics>,
+    timeline: Vec<(usize, lrc::Line)>,
+    levels: Rc<VecModel<f32>>,
+    backdrop_b: bool,
+    accent: (u8, u8, u8),
+    // Temporizadores.
+    ticks: Instant,
+    last_volumes: String,
+    last_volume_check: Instant,
+    last_save: Instant,
+    last_update_check: Instant,
+    toast_until: Option<Instant>,
+    sleep_at: Option<Instant>,
+    update: Option<Update>,
+    update_file: Option<PathBuf>,
+    busy_updating: bool,
+    restored: bool,
+    pub quit: bool,
+}
+
+pub struct Controller {
+    inner: Rc<RefCell<App>>,
+    timer: Rc<slint::Timer>,
+}
+
+fn rows(model: Vec<ui::TrackRow>) -> ModelRc<ui::TrackRow> {
+    ModelRc::new(VecModel::from(model))
+}
+
+fn strings(list: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>()))
+}
+
+impl App {
+    fn path(&self, name: &str) -> PathBuf {
+        self.data.join(name)
+    }
+
+    fn toast(&mut self, text: &str) {
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_toast(text.into());
+        }
+        self.toast_until = Some(Instant::now() + Duration::from_secs(3));
+    }
+
+    fn track(&self, id: &str) -> Option<&Track> {
+        self.by_id.get(id).map(|&i| &self.tracks[i])
+    }
+
+    fn row(&self, t: &Track) -> ui::TrackRow {
+        let subtitle = match (t.artist.as_str(), t.album.as_str()) {
+            ("", "") => "Artista desconocido".to_string(),
+            (a, "") | ("", a) => a.to_string(),
+            (a, b) => format!("{a} · {b}"),
+        };
+        ui::TrackRow {
+            id: t.id.as_str().into(),
+            title: t.title.as_str().into(),
+            subtitle: subtitle.into(),
+            time: if t.duration > 0.0 { library::format_time(t.duration).into() } else { "".into() },
+            favorite: self.favorites.contains(&t.key()),
+            playing: self.current.as_deref() == Some(t.id.as_str()),
+            usb: t.source != "local",
+        }
+    }
+
+    fn refresh_list(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        let view = g.get_view();
+        let query = matching::normalize(&self.query);
+        let matches = |t: &Track| query.is_empty() || matching::normalize(&format!("{} {} {}", t.title, t.artist, t.album)).contains(&query);
+        let group_of = |t: &Track| {
+            let v = if view == 2 { &t.album } else { &t.artist };
+            if v.is_empty() { "Desconocido".to_string() } else { v.clone() }
+        };
+
+        let mut groups = Vec::new();
+        self.shown.clear();
+        if (view == 2 || view == 3) && self.group.is_empty() {
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for t in self.tracks.iter().filter(|t| matches(t)) {
+                *counts.entry(group_of(t)).or_default() += 1;
+            }
+            groups = counts
+                .into_iter()
+                .map(|(name, n)| ui::GroupRow { name: name.into(), detail: format!("{n} canciones").into() })
+                .collect();
+        } else {
+            for (i, t) in self.tracks.iter().enumerate() {
+                let inside = match view {
+                    1 => self.favorites.contains(&t.key()),
+                    2 | 3 => group_of(t) == self.group,
+                    4 => t.source != "local",
+                    _ => true,
+                };
+                if inside && matches(t) {
+                    self.shown.push(i);
+                }
+            }
+            if view == 2 {
+                self.shown.sort_by_key(|&i| self.tracks[i].track_no);
+            }
+        }
+
+        let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Ajustes"][view.clamp(0, 5) as usize];
+        g.set_heading(if self.group.is_empty() { title.into() } else { self.group.as_str().into() });
+        g.set_group(self.group.as_str().into());
+        g.set_count(match view {
+            5 => "".into(),
+            _ if !groups.is_empty() => format!("{} en total", groups.len()).into(),
+            _ => format!("{} canciones", self.shown.len()).into(),
+        });
+        g.set_groups(ModelRc::new(VecModel::from(groups)));
+        g.set_tracks(rows(self.shown.iter().map(|&i| self.row(&self.tracks[i])).collect()));
+    }
+
+    /// Marca filas (sonando / favorita) sin reconstruir la lista ni perder el scroll.
+    fn mark_rows(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let model = w.global::<ui::App>().get_tracks();
+        for (row, &i) in self.shown.iter().enumerate() {
+            let fresh = self.row(&self.tracks[i]);
+            if model.row_data(row).is_some_and(|old| old.playing != fresh.playing || old.favorite != fresh.favorite) {
+                model.set_row_data(row, fresh);
+            }
+        }
+    }
+
+    fn refresh_queue(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let (ids, pos) = self.platform.player().queue();
+        let list = ids
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| {
+                self.track(id).map(|t| {
+                    let mut r = self.row(t);
+                    r.playing = i == pos;
+                    r
+                })
+            })
+            .collect();
+        w.global::<ui::App>().set_queue(rows(list));
+        self.queue_dirty = false;
+    }
+
+    fn scan(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        w.global::<ui::App>().set_scanning(true);
+        let known = self.tracks.iter().map(|t| (t.id.clone(), t.clone())).collect();
+        let job = self.platform.scan_job(&self.settings, known);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Library(job()));
+        });
+    }
+
+    fn set_library(&mut self, tracks: Vec<Track>) {
+        self.tracks = tracks;
+        self.by_id = self.tracks.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
+        self.platform.update_tracks(&self.tracks);
+        if !self.restored {
+            self.restored = true;
+            self.platform.restore(self.session.position);
+            #[cfg(target_os = "android")]
+            {
+                let (ids, index) = self.platform.player.saved_ids();
+                let wanted = ids.get(index).cloned();
+                let list: Vec<&Track> = ids.iter().filter_map(|i| self.by_id.get(i).map(|&n| &self.tracks[n])).collect();
+                if let Some(start) = list.iter().position(|t| Some(&t.id) == wanted.as_ref()) {
+                    self.platform.player.restore_queue(&list, start, self.session.position);
+                }
+            }
+        }
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_scanning(false);
+        }
+        self.queue_dirty = true;
+        self.refresh_list();
+    }
+
+    fn play_list(&mut self, indices: Vec<usize>, start: usize) {
+        let list: Vec<Track> = indices.iter().map(|&i| self.tracks[i].clone()).collect();
+        self.platform.player().set_queue(&list, start, 0.0, true);
+        self.queue_dirty = true;
+    }
+
+    fn change_track(&mut self, id: Option<String>) {
+        self.current = id.clone();
+        self.lyrics = None;
+        self.timeline.clear();
+        self.queue_dirty = true;
+        self.mark_rows();
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        g.set_lines(strings([]));
+        g.set_plain("".into());
+        g.set_line(-1);
+        g.set_versions(strings([]));
+        g.set_lyrics_source("".into());
+        g.set_syncing(false);
+        let track = id.as_deref().and_then(|i| self.track(i)).cloned();
+        g.set_has_track(track.is_some());
+        let Some(t) = track else {
+            g.set_open(false);
+            return;
+        };
+        g.set_title(t.title.as_str().into());
+        g.set_artist(if t.artist.is_empty() { "Artista desconocido".into() } else { t.artist.as_str().into() });
+        g.set_is_favorite(self.favorites.contains(&t.key()));
+
+        let tx = self.tx.clone();
+        let id = t.id.clone();
+        std::thread::spawn(move || {
+            let art = Platform::open(&id).and_then(|f| library::read_extras(f).cover).and_then(|b| art::make(&b));
+            let _ = tx.send(Msg::Art(id, art));
+        });
+        self.find_lyrics(&t, None);
+    }
+
+    fn find_lyrics(&mut self, t: &Track, manual: Option<String>) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        g.set_lyrics_status("Buscando la letra…".into());
+        let (tx, cache) = (self.tx.clone(), self.cache.clone());
+        let t = t.clone();
+        let (online, netease, lyrica_url) = (self.settings.online_lyrics, self.settings.netease, self.settings.lyrica_url.trim().to_string());
+        std::thread::spawn(move || {
+            let key = t.key();
+            let send = |l: Option<Lyrics>, status: &'static str| {
+                let _ = tx.send(Msg::Lyrics(t.id.clone(), Box::new(l), status));
+            };
+            if manual.is_none() {
+                if let Some(saved) = cache.load(&key) {
+                    let empty = saved.versions.is_empty();
+                    send((!empty).then_some(saved), if empty { "No hay letra para esta canción" } else { "" });
+                    return;
+                }
+                // Primero lo que venga con el archivo.
+                let local = Platform::sidecar(&t.id).or_else(|| Platform::open(&t.id).and_then(|f| library::read_extras(f).lyrics));
+                if let Some(text) = local {
+                    let synced = lrc::parse(&text);
+                    let full = synced.len() >= 4;
+                    send(Some(Lyrics::local(synced, text, t.duration)), "");
+                    if full {
+                        return;
+                    }
+                }
+            }
+            if !online {
+                send(None, "La búsqueda en Internet está desactivada");
+                return;
+            }
+            let outcome = lyrics::search(&lyrics::Request {
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                filename: t.filename.clone(),
+                duration: t.duration,
+                manual,
+                allow_netease: netease,
+                lyrica_url,
+            });
+            match outcome {
+                lyrics::Outcome::Found(l) => {
+                    cache.save(&key, &l);
+                    send(Some(l), "");
+                }
+                lyrics::Outcome::NotFound => {
+                    cache.save_miss(&key);
+                    send(None, "No encontré la letra. Prueba con «Buscar»");
+                }
+                lyrics::Outcome::Offline => send(None, "Sin conexión: no se pudo buscar la letra"),
+            }
+        });
+    }
+
+    fn duration(&mut self) -> f64 {
+        self.platform.player().state().duration
+    }
+
+    /// Vuelca la letra elegida en la interfaz.
+    fn show_lyrics(&mut self) {
+        let duration = self.duration();
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        let Some(l) = &self.lyrics else { return };
+        self.timeline = l.timeline(duration);
+        let Some(v) = l.current() else { return };
+        g.set_lines(strings(self.timeline.iter().map(|x| x.1.text.clone())));
+        g.set_plain(if v.instrumental { "♪ Instrumental".into() } else if v.synced.is_empty() { v.plain.as_str().into() } else { "".into() });
+        let note = if !l.anchors.is_empty() {
+            " · ajustada a mano"
+        } else if l.auto_aligned {
+            " · cuadrada con el audio"
+        } else if v.length == matching::Length::Cut && !v.synced.is_empty() {
+            " · tu archivo parece recortado: usa Sincronizar"
+        } else if v.synced.is_empty() {
+            " · sin tiempos"
+        } else {
+            ""
+        };
+        g.set_lyrics_source(format!("{}{note}", v.source).into());
+        g.set_version_index(l.chosen as i32);
+        g.set_versions(strings(l.versions.iter().map(|v| {
+            let kind = if v.synced.is_empty() { "texto" } else { "sincronizada" };
+            format!("{} – {} · {} · {kind}", v.artist, v.title, library::format_time(v.duration))
+        })));
+    }
+
+    fn save_lyrics(&mut self) {
+        if let (Some(l), Some(id)) = (&self.lyrics, &self.current) {
+            if let Some(t) = self.track(id) {
+                self.cache.save(&t.key(), l);
+            }
+        }
+    }
+
+    /// Si el archivo no dura lo mismo que la letra, analiza el audio.
+    fn maybe_align(&mut self) {
+        let Some(l) = &self.lyrics else { return };
+        let Some(v) = l.current() else { return };
+        if v.synced.is_empty() || v.length == matching::Length::Exact || l.auto_aligned || !l.anchors.is_empty() || l.offset_ms != 0 {
+            return;
+        }
+        let Some(t) = self.current.as_deref().and_then(|i| self.track(i)) else { return };
+        let (tx, id, name) = (self.tx.clone(), t.id.clone(), t.filename.clone());
+        std::thread::spawn(move || {
+            let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("");
+            let envelope = Platform::open(&id).map(|f| decode::envelope(f, ext)).unwrap_or_default();
+            let _ = tx.send(Msg::Envelope(id, envelope));
+        });
+    }
+
+    fn check_update(&mut self, manual: bool) {
+        self.last_update_check = Instant::now();
+        let (tx, devbuilds) = (self.tx.clone(), self.settings.devbuilds);
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Update(updater::check(devbuilds), manual));
+        });
+    }
+
+    fn download_update(&mut self) {
+        let Some(u) = self.update.clone() else { return };
+        if self.busy_updating {
+            return;
+        }
+        self.busy_updating = true;
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_update_state(2);
+        }
+        let (tx, dir) = (self.tx.clone(), self.path("actualizacion"));
+        std::thread::spawn(move || {
+            let progress = tx.clone();
+            let r = updater::download(&u, &dir, move |p| {
+                let _ = progress.send(Msg::UpdateProgress(p));
+            });
+            let _ = tx.send(Msg::UpdateReady(r));
+        });
+    }
+
+    fn install_update(&mut self) {
+        let Some(file) = self.update_file.clone() else { return self.download_update() };
+        self.save_session();
+        match self.platform.install(&file, true) {
+            Ok(true) => self.quit = true,
+            Ok(false) => {}
+            Err(e) => self.toast(&e),
+        }
+    }
+
+    fn save_session(&mut self) {
+        self.session.position = self.platform.player().state().position;
+        self.platform.save_into(&mut self.session);
+        self.session.favorites = self.favorites.iter().cloned().collect();
+        settings::save(&self.path("sesion.json"), &self.session);
+        self.last_save = Instant::now();
+    }
+
+    fn apply_settings(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        let s = &self.settings;
+        g.set_folders(strings(s.folders.clone()));
+        g.set_online_lyrics(s.online_lyrics);
+        g.set_netease(s.netease);
+        g.set_lyrica_url(s.lyrica_url.as_str().into());
+        g.set_karaoke(s.karaoke);
+        g.set_gpu(s.gpu);
+        g.set_animations(s.animations);
+        g.set_close_to_tray(s.close_to_tray);
+        g.set_auto_update(s.auto_update);
+        g.set_devbuilds(s.devbuilds);
+        g.set_accent_from_cover(s.accent_from_cover);
+        g.set_volume(s.volume);
+        g.set_eq(ModelRc::new(VecModel::from(s.eq.to_vec())));
+        w.global::<ui::Theme>().set_motion(s.animations);
+        self.paint_accent();
+    }
+
+    fn paint_accent(&self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let (r, g, b) = if self.settings.accent_from_cover { self.accent } else { (124, 108, 255) };
+        w.global::<ui::Theme>().set_accent(slint::Color::from_rgb_u8(r, g, b));
+    }
+
+    fn save_settings(&mut self) {
+        settings::save(&self.path("ajustes.json"), &self.settings);
+    }
+
+    fn handle(&mut self, msg: Msg) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        match msg {
+            Msg::Library(t) => self.set_library(t),
+            Msg::Art(id, art) => {
+                if self.current.as_ref() != Some(&id) {
+                    return;
+                }
+                g.set_has_cover(art.is_some());
+                let (backdrop, accent) = match art {
+                    Some(a) => {
+                        g.set_cover(slint::Image::from_rgba8(a.cover));
+                        (slint::Image::from_rgba8(a.backdrop), a.accent)
+                    }
+                    None => (slint::Image::default(), (124, 108, 255)),
+                };
+                // Dos capas que se funden: transición suave sin desenfoque en vivo.
+                self.backdrop_b = !self.backdrop_b;
+                if self.backdrop_b {
+                    g.set_backdrop_b(backdrop);
+                } else {
+                    g.set_backdrop_a(backdrop);
+                }
+                g.set_backdrop_front_b(self.backdrop_b);
+                self.accent = accent;
+                self.paint_accent();
+            }
+            Msg::Lyrics(id, lyrics, status) => {
+                if self.current.as_ref() != Some(&id) {
+                    return;
+                }
+                if !status.is_empty() {
+                    g.set_lyrics_status(status.into());
+                }
+                if let Some(l) = *lyrics {
+                    self.lyrics = Some(l);
+                    self.show_lyrics();
+                    self.maybe_align();
+                }
+            }
+            Msg::Envelope(id, envelope) => {
+                if self.current.as_ref() != Some(&id) {
+                    return;
+                }
+                if self.lyrics.as_mut().is_some_and(|l| l.auto_align(&envelope)) {
+                    self.save_lyrics();
+                    self.show_lyrics();
+                }
+            }
+            Msg::Update(result, manual) => match result {
+                Ok(Some(u)) => {
+                    if !manual && u.version == self.settings.skipped_version {
+                        return;
+                    }
+                    g.set_update_version(u.version.as_str().into());
+                    g.set_update_notes(u.notes.as_str().into());
+                    g.set_update_state(1);
+                    // Las devbuild solo se avisan: instalarlas es decisión tuya.
+                    let automatic = self.settings.auto_update && !u.devbuild;
+                    self.update = Some(u);
+                    self.update_file = None;
+                    if automatic {
+                        self.download_update();
+                    }
+                }
+                Ok(None) if manual => self.toast("Ya tienes la última versión"),
+                Err(e) if manual => self.toast(&format!("No se pudo comprobar: {e}")),
+                _ => {}
+            },
+            Msg::UpdateProgress(p) => g.set_update_progress(p),
+            Msg::UpdateReady(r) => {
+                self.busy_updating = false;
+                match r {
+                    Ok(path) => {
+                        self.update_file = Some(path);
+                        g.set_update_state(3);
+                    }
+                    Err(e) => {
+                        g.set_update_state(1);
+                        self.toast(&e);
+                    }
+                }
+            }
+        }
+    }
+
+    fn event(&mut self, e: Event) {
+        match e {
+            Event::Folder(f) => {
+                if !self.settings.folders.contains(&f) {
+                    self.settings.folders.push(f);
+                    self.save_settings();
+                    self.apply_settings();
+                }
+                self.scan();
+            }
+            Event::Toggle => self.platform.player().toggle(),
+            Event::Play => self.platform.player().play(),
+            Event::Pause => self.platform.player().pause(),
+            Event::Next => self.platform.player().next(),
+            Event::Prev => self.platform.player().prev(),
+            Event::Seek(s) => self.platform.player().seek(s),
+            Event::Show => {
+                if let Some(w) = self.window.upgrade() {
+                    let _ = w.show();
+                    w.window().set_minimized(false);
+                }
+            }
+            Event::Quit => self.quit = true,
+            Event::Rescan => self.scan(),
+            Event::Back => self.back(),
+        }
+    }
+
+    /// Cierra lo que esté abierto; en la raíz (Android) deja la música sonando.
+    fn back(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        if g.get_open() {
+            g.set_open(false);
+        } else if !self.group.is_empty() {
+            self.group.clear();
+            self.refresh_list();
+        } else if g.get_view() != 0 {
+            g.set_view(0);
+            self.refresh_list();
+        } else {
+            #[cfg(target_os = "android")]
+            crate::platform::call("background", "");
+        }
+    }
+
+    /// Latido del programa. Devuelve cada cuánto conviene volver a llamarlo.
+    fn tick(&mut self) -> Duration {
+        let Some(w) = self.window.upgrade() else { return Duration::from_millis(500) };
+        let g = w.global::<ui::App>();
+        let now = Instant::now();
+        let visible = w.window().is_visible() && !w.window().is_minimized();
+
+        self.platform.init_media(w.window());
+        for e in self.platform.events() {
+            self.event(e);
+        }
+        while let Ok(m) = self.rx.try_recv() {
+            self.handle(m);
+        }
+        self.platform.tick();
+
+        let state = self.platform.player().state();
+        let changed = state.id != self.current;
+        if changed {
+            self.change_track(state.id.clone());
+        }
+        if changed || state.playing != self.was_playing || now.duration_since(self.ticks) > Duration::from_secs(5) {
+            self.was_playing = state.playing;
+            self.ticks = now;
+            let track = state.id.as_deref().and_then(|i| self.track(i)).cloned();
+            self.platform.publish(track.as_ref(), &state);
+        }
+
+        if self.sleep_at.is_some_and(|t| now >= t) {
+            self.sleep_at = None;
+            g.set_sleep(0);
+            self.platform.player().pause();
+        }
+        if self.toast_until.is_some_and(|t| now >= t) {
+            self.toast_until = None;
+            g.set_toast("".into());
+        }
+        if now.duration_since(self.last_volume_check) > Duration::from_secs(3) {
+            self.last_volume_check = now;
+            let volumes = self.platform.volumes_signature();
+            if volumes != self.last_volumes && !g.get_scanning() {
+                let added = volumes.len() > self.last_volumes.len();
+                self.last_volumes = volumes;
+                self.toast(if added { "Memoria USB conectada" } else { "Memoria USB desconectada" });
+                self.scan();
+            }
+        }
+        if state.playing && now.duration_since(self.last_save) > Duration::from_secs(10) {
+            self.save_session();
+        }
+        if self.settings.auto_update && now.duration_since(self.last_update_check) > Duration::from_secs(6 * 3600) {
+            self.check_update(false);
+        }
+
+        if !visible {
+            return Duration::from_millis(400);
+        }
+
+        // Solo se tocan propiedades si cambian: así no se redibuja en vano.
+        g.set_playing(state.playing);
+        g.set_shuffle(state.shuffle);
+        g.set_repeat(match state.repeat {
+            Repeat::Off => 0,
+            Repeat::All => 1,
+            Repeat::One => 2,
+        });
+        g.set_progress(if state.duration > 0.0 { (state.position / state.duration) as f32 } else { 0.0 });
+        g.set_elapsed(library::format_time(state.position).into());
+        g.set_total(library::format_time(state.duration).into());
+
+        let ms = (state.position * 1000.0) as i64 + 150;
+        let line = self.timeline.partition_point(|x| x.1.ms <= ms).checked_sub(1);
+        g.set_line(line.map(|i| i as i32).unwrap_or(-1));
+        if self.settings.karaoke {
+            if let Some(i) = line {
+                let start = self.timeline[i].1.ms;
+                let end = self.timeline.get(i + 1).map(|x| x.1.ms).unwrap_or(start + 4000);
+                g.set_line_progress(((ms - start) as f32 / (end - start).max(1) as f32).clamp(0.0, 1.0));
+            }
+        }
+
+        let open = g.get_open();
+        if open && self.queue_dirty {
+            self.refresh_queue();
+        }
+        if open && self.settings.animations {
+            for (i, v) in self.platform.player().levels().into_iter().enumerate() {
+                if (self.levels.row_data(i).unwrap_or(0.0) - v).abs() > 0.02 {
+                    self.levels.set_row_data(i, v);
+                }
+            }
+        }
+
+        Duration::from_millis(match (state.playing, open) {
+            (true, true) => 50,
+            (true, false) => 200,
+            _ => 250,
+        })
+    }
+}
+
+impl Controller {
+    pub fn new(window: &AppWindow, platform: Platform, data: PathBuf) -> Self {
+        let mut settings: Settings = settings::load(&data.join("ajustes.json"));
+        if !data.join("ajustes.json").exists() {
+            settings.folders = Platform::default_folders();
+        }
+        let session: Session = settings::load(&data.join("sesion.json"));
+        let (tx, rx) = channel();
+        let levels = Rc::new(VecModel::from(vec![0.0f32; crate::player::BARS]));
+        let g = window.global::<ui::App>();
+        g.set_levels(levels.clone().into());
+        g.set_version(updater::CURRENT.into());
+        g.set_android(cfg!(target_os = "android"));
+
+        let now = Instant::now();
+        let long_ago = now.checked_sub(Duration::from_secs(7 * 3600)).unwrap_or(now);
+        let mut app = App {
+            window: window.as_weak(),
+            platform,
+            favorites: session.favorites.iter().cloned().collect(),
+            cache: std::sync::Arc::new(lyrics::Cache::new(&data)),
+            session,
+            settings,
+            data,
+            tracks: Vec::new(),
+            by_id: HashMap::new(),
+            shown: Vec::new(),
+            query: String::new(),
+            group: String::new(),
+            tx,
+            rx,
+            current: None,
+            was_playing: false,
+            queue_dirty: true,
+            lyrics: None,
+            timeline: Vec::new(),
+            levels,
+            backdrop_b: false,
+            accent: (124, 108, 255),
+            ticks: now,
+            last_volumes: String::new(),
+            last_volume_check: now,
+            last_save: now,
+            last_update_check: now,
+            toast_until: None,
+            sleep_at: None,
+            update: None,
+            update_file: None,
+            busy_updating: false,
+            restored: false,
+            quit: false,
+        };
+        app.last_volumes = app.platform.volumes_signature();
+        let (volume, eq) = (app.settings.volume, app.settings.eq);
+        app.platform.player().set_volume(volume);
+        app.platform.player().set_eq(eq);
+        app.apply_settings();
+        app.refresh_list();
+        app.scan();
+        if app.settings.auto_update {
+            app.check_update(false);
+        } else {
+            app.last_update_check = long_ago;
+        }
+
+        let inner = Rc::new(RefCell::new(app));
+        Self::connect(window, &inner);
+        Controller { inner, timer: Rc::new(slint::Timer::default()) }
+    }
+
+    fn connect(window: &AppWindow, inner: &Rc<RefCell<App>>) {
+        let g = window.global::<ui::App>();
+        macro_rules! on {
+            ($method:ident, |$app:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
+                let inner = inner.clone();
+                g.$method(move |$($arg: $ty),*| {
+                    let mut guard = inner.borrow_mut();
+                    let $app: &mut App = &mut guard;
+                    $body
+                });
+            }};
+        }
+
+        on!(on_select_view, |a, view: i32| {
+            a.group.clear();
+            a.query.clear();
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_view(view);
+            }
+            a.refresh_list();
+        });
+        on!(on_search, |a, text: SharedString| {
+            a.query = text.to_string();
+            a.refresh_list();
+        });
+        on!(on_open_group, |a, name: SharedString| {
+            a.group = name.to_string();
+            a.query.clear();
+            a.refresh_list();
+        });
+        on!(on_close_group, |a| {
+            a.group.clear();
+            a.refresh_list();
+        });
+        on!(on_play_at, |a, row: i32| {
+            let list = a.shown.clone();
+            if (row as usize) < list.len() {
+                a.play_list(list, row as usize);
+                if let Some(w) = a.window.upgrade() {
+                    w.global::<ui::App>().set_open(true);
+                }
+            }
+        });
+        on!(on_shuffle_all, |a| {
+            if !a.shown.is_empty() {
+                let list = a.shown.clone();
+                let start = std::time::UNIX_EPOCH.elapsed().map(|d| d.subsec_nanos() as usize).unwrap_or(0) % list.len();
+                a.platform.player().set_shuffle(true);
+                a.play_list(list, start);
+            }
+        });
+        on!(on_favorite, |a, id: SharedString| {
+            let id = if id.is_empty() { a.current.clone().unwrap_or_default() } else { id.to_string() };
+            if let Some(key) = a.track(&id).map(Track::key) {
+                if !a.favorites.remove(&key) {
+                    a.favorites.insert(key);
+                }
+                if let (Some(w), Some(t)) = (a.window.upgrade(), a.current.as_deref().and_then(|c| a.track(c))) {
+                    w.global::<ui::App>().set_is_favorite(a.favorites.contains(&t.key()));
+                }
+                a.save_session();
+                a.mark_rows();
+            }
+        });
+        on!(on_play_next, |a, id: SharedString| {
+            if let Some(t) = a.track(&id).cloned() {
+                a.platform.player().play_next(&t);
+                a.queue_dirty = true;
+                a.toast("Sonará a continuación");
+            }
+        });
+        on!(on_enqueue, |a, id: SharedString| {
+            if let Some(t) = a.track(&id).cloned() {
+                a.platform.player().enqueue(&t);
+                a.queue_dirty = true;
+                a.toast("Añadida a la cola");
+            }
+        });
+        on!(on_toggle, |a| { a.platform.player().toggle(); });
+        on!(on_next, |a| { a.platform.player().next(); });
+        on!(on_prev, |a| { a.platform.player().prev(); });
+        on!(on_seek, |a, f: f32| {
+            let d = a.duration();
+            a.platform.player().seek(f as f64 * d);
+        });
+        on!(on_set_volume, |a, v: f32| {
+            a.settings.volume = v;
+            a.platform.player().set_volume(v);
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_volume(v);
+            }
+        });
+        on!(on_toggle_shuffle, |a| {
+            let on = !a.platform.player().state().shuffle;
+            a.platform.player().set_shuffle(on);
+            a.queue_dirty = true;
+        });
+        on!(on_cycle_repeat, |a| { a.platform.player().cycle_repeat(); });
+        on!(on_jump, |a, i: i32| {
+            a.platform.player().jump(i as usize);
+            a.queue_dirty = true;
+        });
+        on!(on_queue_remove, |a, i: i32| {
+            a.platform.player().remove_at(i as usize);
+            a.queue_dirty = true;
+        });
+        on!(on_lyric_tap, |a, i: i32| {
+            let Some(&(original, ref line)) = a.timeline.get(i as usize) else { return };
+            let at = line.ms;
+            let syncing = a.window.upgrade().is_some_and(|w| w.global::<ui::App>().get_syncing());
+            if !syncing {
+                a.platform.player().seek(at as f64 / 1000.0);
+                return;
+            }
+            // "Esta línea está sonando ahora": se fija como punto de referencia.
+            let now = (a.platform.player().state().position * 1000.0) as i64 - 250;
+            if let Some(l) = &mut a.lyrics {
+                l.anchors.retain(|x| x.0 < original);
+                l.anchors.push((original, now));
+                a.save_lyrics();
+                a.show_lyrics();
+            }
+        });
+        on!(on_offset, |a, delta: i32| {
+            if let Some(l) = &mut a.lyrics {
+                if l.anchors.is_empty() {
+                    l.offset_ms += delta as i64;
+                } else {
+                    l.anchors.iter_mut().for_each(|x| x.1 += delta as i64);
+                }
+                a.save_lyrics();
+                a.show_lyrics();
+            }
+        });
+        on!(on_reset_sync, |a| {
+            if let Some(l) = &mut a.lyrics {
+                l.offset_ms = 0;
+                l.anchors.clear();
+                l.auto_aligned = false;
+                a.save_lyrics();
+                a.show_lyrics();
+            }
+        });
+        on!(on_choose_version, |a, i: i32| {
+            if let Some(l) = &mut a.lyrics {
+                l.chosen = (i as usize).min(l.versions.len().saturating_sub(1));
+                l.offset_ms = 0;
+                l.anchors.clear();
+                l.auto_aligned = false;
+                a.save_lyrics();
+                a.show_lyrics();
+                a.maybe_align();
+            }
+        });
+        on!(on_find_lyrics, |a, text: SharedString| {
+            if let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() {
+                if !text.trim().is_empty() {
+                    a.find_lyrics(&t, Some(text.trim().to_string()));
+                }
+            }
+        });
+        on!(on_add_folder, |a| { a.platform.pick_folder(); });
+        on!(on_remove_folder, |a, i: i32| {
+            if (i as usize) < a.settings.folders.len() {
+                let folder = a.settings.folders.remove(i as usize);
+                a.platform.forget_folder(&folder);
+                a.save_settings();
+                a.apply_settings();
+                a.scan();
+            }
+        });
+        on!(on_settings_changed, |a| {
+            if let Some(w) = a.window.upgrade() {
+                let g = w.global::<ui::App>();
+                a.settings.online_lyrics = g.get_online_lyrics();
+                a.settings.netease = g.get_netease();
+                a.settings.lyrica_url = g.get_lyrica_url().to_string();
+                a.settings.karaoke = g.get_karaoke();
+                a.settings.gpu = g.get_gpu();
+                a.settings.animations = g.get_animations();
+                a.settings.close_to_tray = g.get_close_to_tray();
+                a.settings.auto_update = g.get_auto_update();
+                let channel = a.settings.devbuilds != g.get_devbuilds();
+                a.settings.devbuilds = g.get_devbuilds();
+                a.settings.accent_from_cover = g.get_accent_from_cover();
+                a.save_settings();
+                a.apply_settings();
+                if channel {
+                    a.check_update(true);
+                }
+            }
+        });
+        on!(on_clear_lyrics, |a| {
+            a.cache.clear();
+            a.toast("Letras borradas");
+        });
+        on!(on_set_eq, |a, band: i32, gain: f32| {
+            if let Some(slot) = a.settings.eq.get_mut(band as usize) {
+                *slot = gain.round();
+                let eq = a.settings.eq;
+                a.platform.player().set_eq(eq);
+                if let Some(w) = a.window.upgrade() {
+                    w.global::<ui::App>().get_eq().set_row_data(band as usize, gain.round());
+                }
+            }
+        });
+        on!(on_set_sleep, |a, minutes: i32| {
+            let native = a.platform.set_sleep(minutes);
+            a.sleep_at = (!native && minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes as u64 * 60));
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_sleep(minutes);
+            }
+        });
+        on!(on_check_update, |a| { a.check_update(true); });
+        on!(on_install_update, |a| { a.install_update(); });
+        on!(on_skip_update, |a| {
+            if let Some(u) = &a.update {
+                a.settings.skipped_version = u.version.clone();
+                a.save_settings();
+            }
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_update_state(0);
+            }
+        });
+        on!(on_close_overlay, |a| { a.back(); });
+    }
+
+    /// Arranca el latido; ajusta solo su frecuencia.
+    pub fn start(&self) {
+        fn schedule(inner: Rc<RefCell<App>>, timer: Rc<slint::Timer>, delay: Duration) {
+            let (i, t) = (inner.clone(), timer.clone());
+            timer.start(slint::TimerMode::SingleShot, delay, move || {
+                let next = {
+                    let mut app = i.borrow_mut();
+                    let next = app.tick();
+                    if app.quit {
+                        let _ = slint::quit_event_loop();
+                    }
+                    next
+                };
+                schedule(i.clone(), t.clone(), next);
+            });
+        }
+        schedule(self.inner.clone(), self.timer.clone(), Duration::from_millis(30));
+    }
+
+    /// Lo que se envíe desde la bandeja del sistema.
+    pub fn event(&self, e: Event) {
+        self.inner.borrow_mut().event(e);
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        let a = self.inner.borrow();
+        a.settings.close_to_tray && a.current.is_some()
+    }
+
+    pub fn shutdown(&self) {
+        let mut a = self.inner.borrow_mut();
+        a.save_session();
+        a.save_settings();
+        // Versión estable ya descargada: se instala al salir, sin molestar.
+        #[cfg(not(target_os = "android"))]
+        if !a.quit && a.settings.auto_update && a.update.as_ref().is_some_and(|u| !u.devbuild) {
+            if let Some(file) = a.update_file.clone() {
+                let _ = a.platform.install(&file, false);
+            }
+        }
+    }
+}

@@ -1,0 +1,173 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, IconButton, Chip, Bar } from "widgets.slint";
+import { App } from "state.slint";
+import { Row } from "list.slint";
+import { LyricsView } from "lyrics.slint";
+
+export component Cover inherits Rectangle {
+    in property <length> glyph: self.width * 0.4;
+    background: App.has-cover ? #00000000 : Theme.raised;
+    if !App.has-cover: Rectangle {
+        border-radius: root.border-radius;
+        background: @linear-gradient(135deg, Theme.accent 0%, Theme.raised 100%);
+        Icon { commands: Icons.note; tint: #ffffffd0; width: root.glyph; height: self.width; }
+    }
+    if App.has-cover: Image {
+        source: App.cover;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+    }
+}
+
+component Visualizer inherits Rectangle {
+    height: 46px;
+    for level[i] in App.levels: Rectangle {
+        property <float> shown: level;
+        animate shown { duration: Theme.motion ? 90ms : 0ms; }
+        width: max(2px, root.width / App.levels.length - 3px);
+        x: i * root.width / App.levels.length + 1.5px;
+        height: 3px + (root.height - 3px) * self.shown;
+        y: root.height - self.height;
+        border-radius: self.width / 2;
+        background: Theme.accent.with-alpha(0.45 + 0.55 * self.shown);
+    }
+}
+
+component Stage inherits Rectangle {
+    property <length> side: min(self.width - 48px, self.height - 70px, 420px);
+    Rectangle {
+        property <length> size: App.playing ? root.side : root.side * 0.82;
+        animate size { duration: Theme.slow; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        width: self.size;
+        height: self.size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - 56px - self.height) / 2;
+        border-radius: 28px;
+        background: App.has-cover ? #00000000 : Theme.raised;
+        drop-shadow-blur: App.playing ? 36px : 14px;
+        drop-shadow-color: Theme.accent.with-alpha(0.45);
+        drop-shadow-offset-y: 12px;
+        animate drop-shadow-blur { duration: Theme.slow; }
+        Cover { border-radius: 28px; }
+        TouchArea {
+            // Deslizar la carátula cambia de canción.
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up) {
+                    if (self.mouse-x - self.pressed-x < -70px) { App.next(); }
+                    else if (self.mouse-x - self.pressed-x > 70px) { App.prev(); }
+                }
+            }
+        }
+    }
+    if !App.android: Visualizer {
+        x: 32px;
+        width: parent.width - 64px;
+        y: parent.height - self.height - 4px;
+    }
+}
+
+component Controls inherits VerticalLayout {
+    vertical-stretch: 0;
+    alignment: end;
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-bottom: 14px;
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: App.title; color: Theme.text; font-size: 22px; font-weight: 800; overflow: elide; }
+            Text { text: App.artist; color: Theme.dim; font-size: 14px; overflow: elide; }
+        }
+        IconButton { icon: Icons.heart; tint: App.is-favorite ? #ff5c8a : #ffffff50; clicked => { App.favorite(""); } }
+    }
+    Bar { value: App.progress; moved(v) => { App.seek(v); } }
+    HorizontalLayout {
+        Text { text: App.elapsed; color: Theme.dim; font-size: 11px; }
+        Text { text: App.total; color: Theme.dim; font-size: 11px; horizontal-alignment: right; }
+    }
+    HorizontalLayout {
+        alignment: space-between;
+        height: 76px;
+        VerticalLayout { alignment: center; IconButton { icon: Icons.shuffle; tint: App.shuffle ? Theme.accent : Theme.dim; dot: App.shuffle; clicked => { App.toggle-shuffle(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: Icons.prev; size: 54px; clicked => { App.prev(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: App.playing ? Icons.pause : Icons.play; size: 70px; solid: true; tint: white; clicked => { App.toggle(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: Icons.next; size: 54px; clicked => { App.next(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: Icons.repeat; tint: App.repeat > 0 ? Theme.accent : Theme.dim; dot: App.repeat == 2; clicked => { App.cycle-repeat(); } } }
+    }
+    if !App.android: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icon { commands: Icons.volume; tint: Theme.dim; width: 18px; height: 18px; } }
+        Bar { live: true; value: App.volume; moved(v) => { App.set-volume(v); } }
+    }
+}
+
+component Panel inherits Rectangle {
+    in property <int> tab;
+    if tab == 0: Stage { }
+    if tab == 1: LyricsView { }
+    if tab == 2: ListView {
+        for track[i] in App.queue: Row {
+            track: track;
+            removable: !track.playing;
+            clicked => { App.jump(i); }
+            remove => { App.queue-remove(i); }
+        }
+    }
+}
+
+export component NowPlaying inherits Rectangle {
+    property <bool> wide: self.width > 860px;
+    background: Theme.bg;
+    clip: true;
+    TouchArea { }
+
+    Image {
+        source: App.backdrop-a;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: App.backdrop-front-b ? 0 : 0.8;
+        animate opacity { duration: Theme.slow * 2; }
+    }
+    Image {
+        source: App.backdrop-b;
+        width: 100%;
+        height: 100%;
+        image-fit: cover;
+        opacity: App.backdrop-front-b ? 0.8 : 0;
+        animate opacity { duration: Theme.slow * 2; }
+    }
+    Rectangle { background: @linear-gradient(180deg, #0b0c1266 0%, #0b0c12e6 100%); }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 8px;
+            IconButton { icon: Icons.down; clicked => { App.open = false; App.syncing = false; } }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.wide: VerticalLayout { alignment: center; Chip { text: "Carátula"; active: App.tab == 0; clicked => { App.tab = 0; } } }
+            VerticalLayout { alignment: center; Chip { text: "Letra"; active: App.tab == 1 || (root.wide && App.tab == 0); clicked => { App.tab = 1; } } }
+            VerticalLayout { alignment: center; Chip { text: "Cola"; active: App.tab == 2; clicked => { App.tab = 2; } } }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle { width: 44px; }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            if root.wide: VerticalLayout {
+                width: root.width * 0.46;
+                Stage { vertical-stretch: 1; }
+                Controls { height: self.preferred-height; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Panel { vertical-stretch: 1; tab: root.wide && App.tab == 0 ? 1 : App.tab; }
+                if !root.wide: Controls { height: self.preferred-height; }
+            }
+        }
+    }
+}

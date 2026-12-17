@@ -17,6 +17,10 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
+import androidx.media3.session.SessionCommand;
+import androidx.media3.session.SessionCommands;
+import androidx.media3.session.SessionResult;
+import android.os.Bundle;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import java.util.ArrayList;
@@ -27,7 +31,8 @@ import java.util.List;
 public class PlaybackService extends MediaSessionService {
 
     private static final double[] BANDS = { 60, 230, 910, 3600, 14000 };
-    static PlaybackService instance;
+    static final String EQ = "ikm.eq";
+    static final String SLEEP = "ikm.sleep";
 
     private ExoPlayer player;
     private MediaSession session;
@@ -69,6 +74,33 @@ public class PlaybackService extends MediaSessionService {
             .setCallback(new MediaSession.Callback() {
                 @NonNull
                 @Override
+                public MediaSession.ConnectionResult onConnect(
+                    @NonNull MediaSession s, @NonNull MediaSession.ControllerInfo controller) {
+                    SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon();
+                    if (getPackageName().equals(controller.getPackageName())) {
+                        commands.add(new SessionCommand(EQ, Bundle.EMPTY)).add(new SessionCommand(SLEEP, Bundle.EMPTY));
+                    }
+                    return new MediaSession.ConnectionResult.AcceptedResultBuilder(s)
+                        .setAvailableSessionCommands(commands.build())
+                        .build();
+                }
+
+                @NonNull
+                @Override
+                public ListenableFuture<SessionResult> onCustomCommand(
+                    @NonNull MediaSession s, @NonNull MediaSession.ControllerInfo controller,
+                    @NonNull SessionCommand command, @NonNull Bundle args) {
+                    if (EQ.equals(command.customAction)) {
+                        double[] gains = args.getDoubleArray("gains");
+                        if (gains != null && gains.length == BANDS.length) setEq(gains);
+                    } else if (SLEEP.equals(command.customAction)) {
+                        setSleep(args.getLong("ms"));
+                    }
+                    return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+                }
+
+                @NonNull
+                @Override
                 public ListenableFuture<List<MediaItem>> onAddMediaItems(
                     @NonNull MediaSession s, @NonNull MediaSession.ControllerInfo controller, @NonNull List<MediaItem> items) {
                     boolean own = getPackageName().equals(controller.getPackageName());
@@ -84,11 +116,10 @@ public class PlaybackService extends MediaSessionService {
                 }
             })
             .build();
-        instance = this;
     }
 
     /** gains: dB en 60/230/910/3600/14000 Hz; se reparten entre las bandas del dispositivo. */
-    void setEq(boolean enabled, double[] gains) {
+    private void setEq(double[] gains) {
         if (equalizer == null) return;
         try {
             short[] range = equalizer.getBandLevelRange();
@@ -98,7 +129,9 @@ public class PlaybackService extends MediaSessionService {
                 short level = (short) Math.max(range[0], Math.min(range[1], db * 100));
                 equalizer.setBandLevel(b, level);
             }
-            equalizer.setEnabled(enabled);
+            boolean any = false;
+            for (double g : gains) any |= Math.abs(g) > 0.05;
+            equalizer.setEnabled(any);
         } catch (RuntimeException ignored) {
             // el efecto puede fallar en algunos modelos; la música sigue
         }
@@ -116,7 +149,7 @@ public class PlaybackService extends MediaSessionService {
     }
 
     /** ms > 0: pausa dentro de ese tiempo; -1: al terminar la canción; 0: cancelar. */
-    void setSleep(long ms) {
+    private void setSleep(long ms) {
         handler.removeCallbacks(sleep);
         player.setPauseAtEndOfMediaItems(ms == -1);
         if (ms > 0) handler.postDelayed(sleep, ms);
@@ -129,7 +162,6 @@ public class PlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
-        instance = null;
         handler.removeCallbacks(sleep);
         if (equalizer != null) equalizer.release();
         session.release();

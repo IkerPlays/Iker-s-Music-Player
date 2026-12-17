@@ -1,6 +1,0 @@
-{
-  "appId": "com.ikerstudio.musicplayer",
-  "appName": "Iker's Music",
-  "webDir": "app",
-  "android": { "backgroundColor": "#0b0b12" }
-}

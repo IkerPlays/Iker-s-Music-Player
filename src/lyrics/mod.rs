@@ -1,0 +1,400 @@
+//! Búsqueda, puntuación y caché de letras.
+
+mod providers;
+
+use crate::core::matching::{self, Length, Query};
+use crate::core::{align, lrc};
+use providers::Candidate;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Un "no hay letra" solo se recuerda un día.
+const MISS_TTL: u64 = 24 * 3600;
+const CACHE_VERSION: u32 = 2;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Version {
+    pub title: String,
+    pub artist: String,
+    pub source: String,
+    pub duration: f64,
+    pub length: Length,
+    pub score: f64,
+    pub synced: Vec<lrc::Line>,
+    pub plain: String,
+    pub instrumental: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Lyrics {
+    #[serde(default)]
+    version: u32,
+    pub versions: Vec<Version>,
+    pub chosen: usize,
+    /// Ajuste manual o automático, en ms (se suma a los tiempos).
+    pub offset_ms: i64,
+    /// Puntos fijados a mano: (índice de línea, ms reales).
+    pub anchors: Vec<(usize, i64)>,
+    pub auto_aligned: bool,
+    saved_at: u64,
+}
+
+impl Lyrics {
+    /// Letra que venía con el archivo (.lrc o etiquetas).
+    pub fn local(synced: Vec<lrc::Line>, text: String, duration: f64) -> Lyrics {
+        let plain = if synced.is_empty() { text } else { String::new() };
+        let version = Version {
+            title: String::new(),
+            artist: String::new(),
+            source: "Del archivo".into(),
+            duration,
+            length: Length::Exact,
+            score: 1.0,
+            synced,
+            plain,
+            instrumental: false,
+        };
+        Lyrics { version: CACHE_VERSION, versions: vec![version], ..Default::default() }
+    }
+
+    pub fn current(&self) -> Option<&Version> {
+        self.versions.get(self.chosen)
+    }
+
+    /// Líneas con los tiempos ya ajustados a este archivo, junto a su índice
+    /// original (hace falta para fijar puntos a mano).
+    pub fn timeline(&self, duration: f64) -> Vec<(usize, lrc::Line)> {
+        let Some(v) = self.current() else { return Vec::new() };
+        let mut anchors = self.anchors.clone();
+        anchors.sort_unstable();
+        let end = if duration > 0.0 { (duration * 1000.0) as i64 } else { i64::MAX };
+        v.synced
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| {
+                // Cada ancla fija el desfase desde su línea hasta la siguiente ancla.
+                let shift = anchors
+                    .iter()
+                    .rev()
+                    .find(|a| a.0 <= i)
+                    .or(anchors.first())
+                    .and_then(|&(line, ms)| v.synced.get(line).map(|x| ms - x.ms))
+                    .unwrap_or(self.offset_ms);
+                let ms = l.ms + shift;
+                (ms > -1500 && ms < end).then(|| (i, lrc::Line { ms: ms.max(0), text: l.text.clone() }))
+            })
+            .collect()
+    }
+
+    /// Intenta cuadrar la letra con el audio. Devuelve `true` si cambió algo.
+    pub fn auto_align(&mut self, envelope: &[f32]) -> bool {
+        if !self.anchors.is_empty() || self.offset_ms != 0 {
+            return false;
+        }
+        let Some(v) = self.current() else { return false };
+        if v.synced.is_empty() || matches!(v.length, Length::Exact) {
+            return false;
+        }
+        let starts: Vec<i64> = v.synced.iter().filter(|l| !l.text.is_empty()).map(|l| l.ms).collect();
+        match align::fit(envelope, &starts, v.duration) {
+            Some(f) if f.confident && f.offset_ms.abs() >= 400 => {
+                self.offset_ms = f.offset_ms;
+                self.auto_aligned = true;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+pub struct Request {
+    pub title: String,
+    pub artist: String,
+    pub filename: String,
+    pub duration: f64,
+    /// Texto escrito por el usuario en "buscar otra letra".
+    pub manual: Option<String>,
+    pub allow_netease: bool,
+    /// Dirección de un servidor Lyrica propio; vacía para no usarlo.
+    pub lyrica_url: String,
+}
+
+#[derive(Debug)]
+pub enum Outcome {
+    Found(Lyrics),
+    NotFound,
+    /// Sin conexión o todos los servidores fallaron: no se guarda nada.
+    Offline,
+}
+
+#[derive(Default)]
+struct Search {
+    found: Vec<Version>,
+    answered: bool,
+}
+
+impl Search {
+    fn take(&mut self, queries: &[Query], duration: f64, c: Candidate) {
+        if c.synced.is_none() && c.plain.is_none() && !c.instrumental {
+            return;
+        }
+        let length = matching::classify(duration, c.duration);
+        let score = queries
+            .iter()
+            .enumerate()
+            .map(|(i, q)| matching::score(q, &c.title, &c.artist, length) - i as f64 * 0.004)
+            .fold(0.0, f64::max);
+        if score < matching::ACCEPT {
+            return;
+        }
+        let synced = c.synced.as_deref().map(lrc::parse).unwrap_or_default();
+        let plain = c.plain.unwrap_or_else(|| {
+            synced.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
+        });
+        if self.found.iter().any(|v| v.synced == synced && v.plain == plain) {
+            return;
+        }
+        self.found.push(Version {
+            title: c.title,
+            artist: c.artist,
+            source: c.source.to_string(),
+            duration: c.duration,
+            length,
+            score,
+            synced,
+            plain,
+            instrumental: c.instrumental,
+        });
+    }
+
+    /// ¿Ya hay una letra sincronizada de la que fiarse?
+    fn good(&self) -> bool {
+        self.found.iter().any(|v| !v.synced.is_empty() && v.score >= 0.84)
+    }
+
+    fn feed<E>(&mut self, queries: &[Query], duration: f64, r: Result<Vec<Candidate>, E>) {
+        if let Ok(list) = r {
+            self.answered = true;
+            for c in list {
+                self.take(queries, duration, c);
+            }
+        }
+    }
+
+    /// Lanza varias búsquedas a la vez.
+    fn lrclib(&mut self, queries: &[Query], duration: f64, batch: &[Query]) {
+        let results: Vec<_> = std::thread::scope(|s| {
+            let jobs: Vec<_> = batch
+                .iter()
+                .map(|q| s.spawn(move || providers::lrclib_search(&q.title, &q.artist)))
+                .collect();
+            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+        });
+        for r in results {
+            self.feed(queries, duration, r);
+        }
+    }
+}
+
+pub fn search(req: &Request) -> Outcome {
+    let queries = match &req.manual {
+        Some(text) => matching::queries(text, "", ""),
+        None => matching::queries(&req.title, &req.artist, &req.filename),
+    };
+    if queries.is_empty() {
+        return Outcome::NotFound;
+    }
+    let mut s = Search::default();
+    // En manual queremos ver todas las versiones, sin exigir la duración.
+    let duration = req.duration;
+
+    for batch in queries.chunks(3) {
+        s.lrclib(&queries, duration, batch);
+        if s.good() {
+            break;
+        }
+    }
+
+    if !s.good() {
+        // Búsqueda libre por si título y artista están mezclados.
+        let q = &queries[0];
+        let free = format!("{} {}", q.artist, q.title);
+        s.feed(&queries, duration, providers::lrclib_free(free.trim()));
+    }
+
+    if !s.good() {
+        // Averiguar la canción original y volver a preguntar con sus datos.
+        let q = &queries[0];
+        if let Ok(list) = providers::itunes(format!("{} {}", q.title, q.artist).trim()) {
+            s.answered = true;
+            let mut official: Vec<(f64, Query)> = list
+                .into_iter()
+                .filter_map(|o| {
+                    let score = queries
+                        .iter()
+                        .map(|q| matching::score(q, &o.title, &o.artist, matching::classify(duration, o.duration)))
+                        .fold(0.0, f64::max);
+                    (score >= matching::ACCEPT).then(|| (score, Query { title: o.title, artist: o.artist }))
+                })
+                .collect();
+            official.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let official: Vec<Query> = official.into_iter().map(|x| x.1).take(2).collect();
+            if !official.is_empty() {
+                // Los datos oficiales también cuentan para puntuar.
+                let mut all = queries.clone();
+                all.extend(official.clone());
+                s.lrclib(&all, duration, &official);
+            }
+        }
+    }
+
+    if !s.good() && req.allow_netease {
+        for q in queries.iter().take(2) {
+            let text = format!("{} {}", q.title, q.artist);
+            let Ok(songs) = providers::netease_search(text.trim()) else { continue };
+            s.answered = true;
+            let mut tried = 0;
+            for song in songs {
+                let length = matching::classify(duration, song.duration);
+                if matching::score(q, &song.title, &song.artist, length) < matching::ACCEPT || tried == 3 {
+                    continue;
+                }
+                tried += 1;
+                let Ok(Some(text)) = providers::netease_lyrics(song.id) else { continue };
+                if lrc::parse(&text).len() < 4 {
+                    continue;
+                }
+                s.take(
+                    &queries,
+                    duration,
+                    Candidate {
+                        title: song.title,
+                        artist: song.artist,
+                        duration: song.duration,
+                        synced: Some(text),
+                        plain: None,
+                        instrumental: false,
+                        source: "NetEase",
+                    },
+                );
+            }
+            if s.good() {
+                break;
+            }
+        }
+    }
+
+    if !s.good() && req.lyrica_url.starts_with("http") {
+        for q in queries.iter().filter(|q| !q.artist.is_empty()).take(2) {
+            if let Ok(found) = providers::lyrica(&req.lyrica_url, &q.title, &q.artist) {
+                s.answered = true;
+                if let Some(c) = found {
+                    s.take(&queries, duration, c);
+                }
+            }
+            if s.good() {
+                break;
+            }
+        }
+    }
+
+    if s.found.is_empty() {
+        return if s.answered { Outcome::NotFound } else { Outcome::Offline };
+    }
+    // Primero las sincronizadas, después por puntuación.
+    s.found.sort_by(|a, b| {
+        (!b.synced.is_empty())
+            .cmp(&!a.synced.is_empty())
+            .reverse()
+            .then(b.score.total_cmp(&a.score))
+    });
+    s.found.sort_by_key(|v| v.synced.is_empty());
+    s.found.truncate(6);
+    Outcome::Found(Lyrics { version: CACHE_VERSION, versions: s.found, ..Default::default() })
+}
+
+pub struct Cache {
+    dir: PathBuf,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl Cache {
+    pub fn new(data_dir: &Path) -> Self {
+        let dir = data_dir.join("letras");
+        let _ = std::fs::create_dir_all(&dir);
+        Cache { dir }
+    }
+
+    fn path(&self, key: &str) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(key.as_bytes());
+        let name: String = hash.iter().take(12).map(|b| format!("{b:02x}")).collect();
+        self.dir.join(format!("{name}.json"))
+    }
+
+    pub fn load(&self, key: &str) -> Option<Lyrics> {
+        let l: Lyrics = serde_json::from_slice(&std::fs::read(self.path(key)).ok()?).ok()?;
+        let expired = l.versions.is_empty() && now().saturating_sub(l.saved_at) > MISS_TTL;
+        (l.version == CACHE_VERSION && !expired).then_some(l)
+    }
+
+    pub fn save(&self, key: &str, lyrics: &Lyrics) {
+        let mut l = lyrics.clone();
+        l.version = CACHE_VERSION;
+        l.saved_at = now();
+        if let Ok(json) = serde_json::to_vec(&l) {
+            let _ = std::fs::write(self.path(key), json);
+        }
+    }
+
+    pub fn save_miss(&self, key: &str) {
+        self.save(key, &Lyrics::default());
+    }
+
+    pub fn clear(&self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+        let _ = std::fs::create_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lyrics() -> Lyrics {
+        let synced = (0..6).map(|i| lrc::Line { ms: 10_000 * i, text: format!("l{i}") }).collect();
+        Lyrics {
+            versions: vec![Version {
+                title: "a".into(), artist: "b".into(), source: "x".into(), duration: 60.0,
+                length: Length::Cut, score: 1.0, synced, plain: String::new(), instrumental: false,
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn offset_crops_lines_outside_the_file() {
+        let mut l = lyrics();
+        l.offset_ms = -20_000;
+        let t = l.timeline(25.0);
+        assert_eq!(t.first().unwrap().1.text, "l2");
+        assert_eq!(t.last().unwrap().1.text, "l4");
+    }
+
+    #[test]
+    fn anchors_give_piecewise_offsets() {
+        let mut l = lyrics();
+        l.anchors = vec![(3, 22_000), (1, 8_000)];
+        let t = l.timeline(100.0);
+        assert_eq!(t[0].1.ms, 8_000);
+        assert_eq!(t[1].1.ms, 18_000);
+        assert_eq!(t[2].1.ms, 22_000);
+        assert_eq!(t[3].1.ms, 32_000);
+    }
+}

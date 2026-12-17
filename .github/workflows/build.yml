@@ -1,142 +1,150 @@
-# Compila Windows, Linux y Android. En cada push a main publica una release nueva,
-# y las apps instaladas se actualizan solas desde ella.
-name: Compilar y publicar
+name: Compilar
 
+# Publica una release cuando cambia VERSION en main:
+#   1.2.0        → stable (las apps se actualizan solas)
+#   1.3.0-dev.1  → devbuild (prerelease; solo para quien las activa)
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'LICENSE']
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  version:
+  info:
     runs-on: ubuntu-latest
     outputs:
-      name: ${{ steps.v.outputs.name }}
-      code: ${{ steps.v.outputs.code }}
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
       - id: v
-        # MAYOR.MENOR salen de package.json; el tercer número sube solo con cada compilación.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          IFS=. read -r MAJOR MINOR _ <<< "$(node -p "require('./package.json').version")"
-          echo "name=$MAJOR.$MINOR.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-          echo "code=$((MAJOR * 1000000 + MINOR * 10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
-      - run: npm ci --ignore-scripts
-      - run: npm test
+          version=$(tr -d ' \r\n' < VERSION)
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$' || { echo "::error::VERSION no válida"; exit 1; }
+          publish=false
+          if [ "$GITHUB_REF" = refs/heads/main ] && ! gh release view "v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then publish=true; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencias
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-dev cmake
+      - name: Tests
+        run: cargo test --lib 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A8 -E '^error|panicked' log.txt | head -40 | sed 's/^/::error::/'; exit $r
+        shell: bash
+      - name: Letras con los servicios reales
+        continue-on-error: true
+        run: cargo run --example probe
 
   desktop:
-    needs: version
+    needs: info
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, target: win }
-          - { os: ubuntu-latest, target: linux }
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
+    env:
+      IKM_VERSION: ${{ needs.info.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm version ${{ needs.version.outputs.name }} --no-git-tag-version --allow-same-version
-      - run: npx electron-builder --${{ matrix.target }} --publish never
+      - name: Dependencias (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-dev cmake
+      - name: Compilar
+        shell: bash
+        run: cargo build --release --bin ikers-music 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; grep -A12 -E '^error' log.txt | head -60 | sed 's/^/::error::/'; exit $r
+      - name: Instalador (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          New-Item -ItemType Directory -Force out | Out-Null
+          & $nsis "/DVERSION=$env:IKM_VERSION" "/DOUT=$PWD\out\IkersMusic-$env:IKM_VERSION-windows-setup.exe" installer\windows.nsi
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: AppImage (Linux)
+        if: runner.os == 'Linux'
+        run: mkdir -p out && installer/appimage.sh "out/IkersMusic-$IKM_VERSION-linux-x86_64.AppImage"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.target }}
-          if-no-files-found: error
-          path: |
-            dist/*.exe
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.blockmap
-            dist/latest*.yml
+          name: ${{ runner.os }}
+          path: out/*
 
   android:
-    needs: version
+    needs: info
     runs-on: ubuntu-latest
     env:
-      APP_VERSION: ${{ needs.version.outputs.name }}
-      APP_VERSION_CODE: ${{ needs.version.outputs.code }}
-      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      IKM_VERSION: ${{ needs.info.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 21 }
-      - run: npm ci --ignore-scripts
-      - run: npx cap sync android
-      - name: Preparar la firma
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Herramientas
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --locked
+      - name: Biblioteca nativa
+        shell: bash
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -t armeabi-v7a -P 26 -o android/app/src/main/jniLibs build --release --lib 2>&1 | tee log.txt
+          r=${PIPESTATUS[0]}; grep -A12 -E '^error' log.txt | head -60 | sed 's/^/::error::/'; exit $r
+      - name: APK
+        shell: bash
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          suffix=""
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "SUFFIX=" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/iker.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/iker.jks"
           else
-            echo "::warning::Sin ANDROID_KEYSTORE_BASE64: APK de prueba (no se podrá actualizar encima)."
-            echo "SUFFIX=-prueba" >> "$GITHUB_ENV"
+            suffix="-prueba"
+            echo "::warning::Faltan los secretos de firma: APK con clave de prueba"
           fi
-      - name: Compilar APK
-        working-directory: android
-        run: |
-          set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle.log || {
-            grep -E -A4 "error:|What went wrong|Could not|AAPT" gradle.log | head -40 | while read -r line; do echo "::error::$line"; done
-            exit 1
-          }
-      - run: cp android/app/build/outputs/apk/release/app-release.apk "IkersMusic-${APP_VERSION}-android${SUFFIX}.apk"
+          # Siempre creciente, y mayor que los APK 1.0.x anteriores.
+          export IKM_VERSION_CODE=$((2000000 + GITHUB_RUN_NUMBER))
+          (cd android && ./gradlew --no-daemon assembleRelease) 2>&1 | tee gradle.txt
+          r=${PIPESTATUS[0]}; grep -E '^(e:|error)|\.java:[0-9]+|What went wrong' -A3 gradle.txt | head -40 | sed 's/^/::error::/'
+          [ $r = 0 ] || exit $r
+          mkdir -p out && cp android/app/build/outputs/apk/release/*.apk "out/IkersMusic-$IKM_VERSION$suffix-android.apk"
       - uses: actions/upload-artifact@v7
         with:
           name: android
-          if-no-files-found: error
-          path: IkersMusic-*.apk
+          path: out/*
 
   release:
-    needs: [version, desktop, android]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: needs.info.outputs.publish == 'true'
+    needs: [info, test, desktop, android]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: v${{ needs.version.outputs.name }}
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 50 }
       - uses: actions/download-artifact@v8
-        with: { path: out, merge-multiple: true }
-      - name: Publicar release
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.info.outputs.version }}
         run: |
-          {
-            echo "### Descargas"
-            echo "- **Windows:** \`IkersMusic-Setup-*.exe\` (se actualiza solo). También hay versión portable."
-            echo "- **Android:** el \`.apk\`"
-            echo "- **Linux:** \`.AppImage\` (se actualiza solo) o \`.deb\`"
-            if ls out/*-prueba.apk >/dev/null 2>&1; then
-              echo
-              echo "> ⚠️ APK firmado con clave temporal: para actualizarlo habrá que desinstalar. Configura la firma (ver README)."
-            fi
-            echo
-            echo "### Cambios"
-            git log -8 --pretty='- %s'
-          } > notas.md
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/* --clobber
-          else
-            gh release create "$TAG" out/* --target "$GITHUB_SHA" --title "Iker's Music Player $TAG" --notes-file notas.md --latest
-          fi
+          flags=(--latest)
+          case "$VERSION" in *-dev.*) flags=(--prerelease --latest=false) ;; esac
+          notes=CHANGELOG.md
+          [ -f "$notes" ] || { echo "Iker's Music Player $VERSION" > "$notes"; }
+          gh release create "v$VERSION" out/* --target "$GITHUB_SHA" --title "Iker's Music Player $VERSION" --notes-file "$notes" "${flags[@]}"

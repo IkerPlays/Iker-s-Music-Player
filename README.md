@@ -1,47 +1,30 @@
-# Iker's Music Player 🎵
+# Iker's Music Player
 
-Reproductor de música para **Windows, Linux y Android** (móvil y tablet), al estilo Samsung Music, con letras sincronizadas automáticas.
+Reproductor de música nativo, escrito en Rust, para Windows, Linux y Android (Iker's Studio).
 
-**Descargar:** [última release](https://github.com/IkerPlays/Iker-s-Music-Player/releases/latest)
+- Música del dispositivo, carpetas y memorias USB.
+- Letras sincronizadas que se buscan solas (LRCLIB, iTunes, NetEase y, opcionalmente, tu servidor [Lyrica](https://github.com/Wilooper/Lyrica)).
+- Sigue sonando en segundo plano.
+- Ecualizador, temporizador, favoritas, cola.
+- Actualizaciones: canal estable automático y devbuilds opcionales.
 
-## Qué hace
-- Canciones, álbumes, artistas, carpetas, favoritas, listas, recientes y más reproducidas, búsqueda y cola.
-- **Letras sincronizadas**: se buscan solas en segundo plano ([LRCLIB](https://lrclib.net)), con modo karaoke, ajuste de desfase, búsqueda manual, edición y soporte de `.lrc`.
-- **USB**: en PC se detecta al conectarlo. En Android, pulsa «Permitir acceso» la primera vez (OTG).
-- **Android**: suena en segundo plano, con notificación, pantalla de bloqueo y botones de los auriculares.
-- Ecualizador, temporizador para dormir, temas, color según la carátula, visualizador, modo vinilo y animaciones.
-- **Autoactualizador** desde las releases de GitHub.
+## Publicar una versión
 
-En Android, un `.lrc` junto a la canción se lee en las carpetas o USB que añadas con «+», no en «Este dispositivo» (límite del sistema).
+Cambia `VERSION` en `main` (`1.1.0` = estable, `1.2.0-dev.1` = devbuild) y escribe las novedades en `CHANGELOG.md`.
+La compilación crea la release sola.
 
-## Releases automáticas
-Cada push a `main` compila todo y publica la versión `MAYOR.MENOR.N` (MAYOR.MENOR salen de `package.json`).
+Para que el APK se pueda actualizar, el repositorio necesita los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD`.
 
-## Firma de Android (una sola vez)
-Android solo deja actualizar una app si la versión nueva lleva **la misma firma**.
-En GitHub: *Settings → Secrets and variables → Actions → New repository secret*, y crea:
+## Compilar
 
-| Secreto | Valor |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | tu keystore `.jks` en base64 |
-| `ANDROID_KEYSTORE_PASSWORD` | su contraseña |
-
-(alias de la clave: `iker`). Después: *Actions → Compilar y publicar → Run workflow*.
-Guarda una copia de la clave y **no la subas al repo**.
-
-## Desarrollo
-```bash
-npm install
-npm start          # app de escritorio
-npm test
-npm run android:apk   # necesita Android SDK y Java 21
+```sh
+cargo run --release      # PC
+cargo test --lib
 ```
 
-| Carpeta | Contenido |
-|---|---|
-| `app/` | interfaz compartida (HTML, CSS, JS) |
-| `desktop/` | Electron: escaneo, USB, actualizador |
-| `android/` | Capacitor + reproducción nativa con Media3 |
-| `.github/workflows/` | compilación y releases |
+En Linux hacen falta `libasound2-dev libdbus-1-dev libfontconfig-dev libxkbcommon-dev cmake`.
+Android: `cargo ndk -t arm64-v8a -P 26 -o android/app/src/main/jniLibs build --release --lib` y luego `cd android && ./gradlew assembleRelease`.
 
-© Iker's Studio
+## Licencia
+
+MIT. La interfaz usa [Slint](https://slint.dev) (licencia sin regalías, con atribución).

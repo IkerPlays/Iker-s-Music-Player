@@ -1,0 +1,59 @@
+[package]
+name = "ikers-music"
+version = "2.0.0"
+edition = "2021"
+description = "Reproductor de música nativo para Windows, Linux y Android"
+license = "MIT"
+repository = "https://github.com/IkerPlays/Iker-s-Music-Player"
+build = "build.rs"
+
+[lib]
+name = "ikers_music"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "ikers-music"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
+lofty = "0.26"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+sha2 = "0.11"
+strsim = "0.11"
+unicode-normalization = "0.1"
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm"] }
+log = "0.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "system-tray", "raw-window-handle-06"] }
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+symphonia-adapter-libopus = "0.2.9"
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
+raw-window-handle = "0.6"
+souvlaki = "0.8"
+directories = "6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_System_IO", "Win32_System_Ioctl"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
+jni = "0.21"
+android_logger = "0.15"
+
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

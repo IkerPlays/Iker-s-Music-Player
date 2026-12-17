@@ -1,0 +1,86 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { IconButton, Chip, Toggle, Bar } from "widgets.slint";
+import { App } from "state.slint";
+
+component Card inherits Rectangle {
+    in property <string> title;
+    background: Theme.panel;
+    border-radius: 18px;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        Text { text: root.title; color: Theme.accent.brighter(0.6); font-size: 13px; font-weight: 700; }
+        @children
+    }
+}
+
+export component SettingsView inherits ScrollView {
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: start;
+
+        Card {
+            title: "Música";
+            for folder[i] in App.folders: HorizontalLayout {
+                spacing: 8px;
+                Text { text: folder; color: Theme.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                IconButton { icon: Icons.close; size: 34px; glyph: 14px; clicked => { App.remove-folder(i); } }
+            }
+            HorizontalLayout { alignment: start; Chip { text: "Añadir carpeta"; active: true; clicked => { App.add-folder(); } } }
+            Text { text: "Las memorias USB aparecen solas al conectarlas."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+        }
+
+        Card {
+            title: "Letras";
+            Toggle { label: "Buscar letras en Internet"; checked <=> App.online-lyrics; toggled => { App.settings-changed(); } }
+            Toggle { label: "Usar NetEase como último recurso"; hint: "Usa una API no oficial de un servicio chino"; checked <=> App.netease; toggled => { App.settings-changed(); } }
+            Toggle { label: "Barra de karaoke"; checked <=> App.karaoke; toggled => { App.settings-changed(); } }
+            Text { text: "Servidor Lyrica propio (opcional)"; color: Theme.dim; font-size: 12px; }
+            LineEdit {
+                placeholder-text: "https://…";
+                text <=> App.lyrica-url;
+                accepted => { App.settings-changed(); }
+            }
+            HorizontalLayout { alignment: start; Chip { text: "Borrar letras guardadas"; clicked => { App.clear-lyrics(); } } }
+        }
+
+        Card {
+            title: "Sonido";
+            for gain[i] in App.eq: HorizontalLayout {
+                spacing: 10px;
+                Text { text: i == 0 ? "60 Hz" : i == 1 ? "230 Hz" : i == 2 ? "910 Hz" : i == 3 ? "3,6 kHz" : "14 kHz"; color: Theme.dim; font-size: 12px; width: 52px; vertical-alignment: center; }
+                Bar { live: true; value: (gain + 12) / 24; moved(v) => { App.set-eq(i, v * 24 - 12); } }
+                Text { text: round(gain) + " dB"; color: Theme.dim; font-size: 12px; width: 44px; vertical-alignment: center; horizontal-alignment: right; }
+            }
+            Text { text: "Temporizador de apagado"; color: Theme.dim; font-size: 12px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                Chip { text: "No"; active: App.sleep == 0; clicked => { App.set-sleep(0); } }
+                Chip { text: "15 min"; active: App.sleep == 15; clicked => { App.set-sleep(15); } }
+                Chip { text: "30 min"; active: App.sleep == 30; clicked => { App.set-sleep(30); } }
+                Chip { text: "60 min"; active: App.sleep == 60; clicked => { App.set-sleep(60); } }
+            }
+        }
+
+        Card {
+            title: "Aspecto y sistema";
+            if !App.android: Toggle { label: "Usar la tarjeta gráfica"; hint: "Sombras y animaciones más finas, pero gasta más. Se aplica al reiniciar"; checked <=> App.gpu; toggled => { App.settings-changed(); } }
+            Toggle { label: "Animaciones"; checked <=> App.animations; toggled => { App.settings-changed(); } }
+            Toggle { label: "Colores según la carátula"; checked <=> App.accent-from-cover; toggled => { App.settings-changed(); } }
+            if !App.android: Toggle { label: "Seguir sonando al cerrar la ventana"; hint: "La app se queda en la bandeja del sistema"; checked <=> App.close-to-tray; toggled => { App.settings-changed(); } }
+        }
+
+        Card {
+            title: "Actualizaciones";
+            Toggle { label: "Actualizar sola"; hint: "Las versiones estables se descargan e instalan solas"; checked <=> App.auto-update; toggled => { App.settings-changed(); } }
+            Toggle { label: "Recibir devbuilds"; hint: "Versiones de prueba: solo avisan, las instalas tú"; checked <=> App.devbuilds; toggled => { App.settings-changed(); } }
+            Text { text: "Versión " + App.version; color: Theme.text; font-size: 14px; }
+            HorizontalLayout { alignment: start; Chip { text: "Buscar ahora"; clicked => { App.check-update(); } } }
+        }
+
+        Text { text: "Iker's Music Player · Iker's Studio · Made with Slint"; color: Theme.dim; font-size: 11px; horizontal-alignment: center; }
+    }
+}

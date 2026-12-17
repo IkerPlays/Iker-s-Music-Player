@@ -1,54 +1,48 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+}
 
-def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
-def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
-def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def keystore = System.getenv('ANDROID_KEYSTORE_FILE')
 
 android {
-    namespace = "com.ikerstudio.musicplayer"
-    compileSdk = rootProject.ext.compileSdkVersion
+    namespace 'com.ikerstudio.musicplayer'
+    compileSdk 37
+
     defaultConfig {
-        applicationId "com.ikerstudio.musicplayer"
-        minSdkVersion rootProject.ext.minSdkVersion
-        // La versión la pone el workflow de GitHub.
-        versionCode((System.getenv("APP_VERSION_CODE") ?: "1").toInteger())
-        versionName(System.getenv("APP_VERSION") ?: "1.0.0")
-        aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
-            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-        }
+        applicationId 'com.ikerstudio.musicplayer'
+        minSdk 26
+        targetSdk 36
+        versionCode((System.getenv('IKM_VERSION_CODE') ?: '1') as int)
+        versionName System.getenv('IKM_VERSION') ?: '1.0.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
+
     signingConfigs {
-        release {
-            // Clave fija desde los secretos de GitHub; sin ella se firma con la de depuración.
-            if (System.getenv("ANDROID_KEYSTORE_FILE")) {
-                storeFile file(System.getenv("ANDROID_KEYSTORE_FILE"))
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "iker"
-                keyPassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'iker'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
             }
         }
     }
+
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig System.getenv("ANDROID_KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
         }
     }
-    lint {
-        checkReleaseBuilds false
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
     }
 }
 
 dependencies {
-    implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
-    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
-    implementation project(':capacitor-android')
-    implementation "androidx.media3:media3-exoplayer:1.11.1"
-    implementation "androidx.media3:media3-session:1.11.1"
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-session:1.11.1'
 }
-
-apply from: 'capacitor.build.gradle'
