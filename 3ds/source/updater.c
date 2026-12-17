@@ -235,6 +235,7 @@ bool updater_install(void (*show)(int))
     if (!pending_info(version, sizeof(version))) return false;
     bool ok;
     if (envIsHomebrew()) {
+        if (!*self) return false; /* no sabemos dónde estamos: no tocar nada */
         char old[PATH_LEN + 8];
         snprintf(old, sizeof(old), "%s.old", self);
         remove(old);

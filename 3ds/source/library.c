@@ -205,6 +205,15 @@ static void id3_text(const uint8_t *data, size_t length, char *out, size_t size)
     if (n) out[n] = 0;
 }
 
+/* `id` (4 letras exactas) es una de las palabras de `wanted`. */
+static bool wants(const char *wanted, const char id[5])
+{
+    if (strlen(id) != 4) return false;
+    for (const char *p = wanted; (p = strstr(p, id)) != NULL; p += 1)
+        if ((p == wanted || p[-1] == ' ') && (p[4] == ' ' || p[4] == 0)) return true;
+    return false;
+}
+
 typedef void (*FrameFn)(const char *id, const uint8_t *data, size_t length, void *user);
 
 /* Recorre los marcos ID3v2.3/2.4 sin cargar la etiqueta entera. */
@@ -224,7 +233,7 @@ static void id3_frames(const char *path, const char *wanted, size_t maxFrame, Fr
         uint32_t length = head[3] == 4 ? syncsafe(frame + 4) : be32(frame + 4);
         if (!length || (long)length > end - ftell(f)) break;
         char id[5] = { frame[0], frame[1], frame[2], frame[3], 0 };
-        if (strstr(wanted, id) && length <= maxFrame) {
+        if (wants(wanted, id) && length <= maxFrame) {
             uint8_t *data = malloc(length);
             if (!data) break;
             if (fread(data, 1, length, f) == length) fn(id, data, length, user);

@@ -1,8 +1,6 @@
-Devbuild 1.1.0-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.1.0-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
 
-- PC: atajos de teclado que ahora sí funcionan (espacio, ←/→, ↑/↓, M, S, R, F, L, Ctrl+F, Ctrl+←/→, Esc).
-- PC: si la salida de audio desaparece (auriculares, cambio de dispositivo), el sonido se recupera solo.
-- Letras: entiende nombres abreviados como "BZRP Session 52" sin confundirlos con la 53.
-- Letras: si el archivo no trae artista, primero identifica la canción original para no equivocarse de letra.
-- Más pruebas automáticas (actualizador, cola, biblioteca, lector de letras) y lector LRC a prueba de archivos raros.
-- Letras: arreglado un bucle casi infinito del ajuste automático cuando el archivo traía una duración original absurda.
+- 3DS: si la consola se queda sin memoria al listar canciones, muestra la lista vacía en vez de cerrarse.
+- 3DS: la lectura de etiquetas ID3 ya no confunde marcos raros con el título o el artista.
+- 3DS: el actualizador no toca nada si no sabe dónde está instalada la app.
+- Incluye todo lo de 1.1.0-dev.1: atajos de teclado en PC, recuperación del audio, letras con nombres abreviados y sin artista, ajuste de letras sin cuelgues y lector LRC más robusto.
