@@ -141,3 +141,38 @@ pub fn format_time(secs: f64) -> String {
         format!("{}:{:02}", s / 60, s % 60)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_filters_files_and_reuses_unchanged_tracks() {
+        let root = std::env::temp_dir().join(format!("ikm-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("album/.oculta")).unwrap();
+        std::fs::create_dir_all(root.join("$RECYCLE.BIN")).unwrap();
+        for f in ["a.MP3", "album/b.flac", "album/.oculta/c.mp3", "$RECYCLE.BIN/d.mp3", "notas.txt", ".e.mp3"] {
+            std::fs::write(root.join(f), b"no es audio").unwrap();
+        }
+        let mut found = scan(&root, "pc", &HashMap::new());
+        sort(&mut found);
+        let names: Vec<_> = found.iter().map(|t| t.filename.as_str()).collect();
+        assert_eq!(names, ["a.MP3", "b.flac"]);
+
+        // Lo ya leído se reutiliza y solo cambia la fuente.
+        let mut known: HashMap<String, Track> = found.iter().map(|t| (t.id.clone(), t.clone())).collect();
+        known.get_mut(&found[0].id).unwrap().artist = "Cacheado".into();
+        let again = scan(&root, "usb", &known);
+        let a = again.iter().find(|t| t.filename == "a.MP3").unwrap();
+        assert_eq!((a.artist.as_str(), a.source.as_str()), ("Cacheado", "usb"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn time_format() {
+        assert_eq!(format_time(-3.0), "0:00");
+        assert_eq!(format_time(65.9), "1:05");
+        assert_eq!(format_time(3725.0), "1:02:05");
+    }
+}
