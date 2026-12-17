@@ -33,11 +33,12 @@ pub fn fit(envelope: &[f32], lines_ms: &[i64], original_secs: f64) -> Option<Fit
         .collect();
     let mean = |v: &[f32]| v.iter().sum::<f32>() as f64 / v.len().max(1) as f64;
     let (base_onset, base_env) = (mean(&onsets), mean(envelope));
-    if base_env <= 1e-6 {
+    if !base_env.is_finite() || base_env <= 1e-6 {
         return None;
     }
 
-    let diff = if original_secs > 0.0 { original_secs - secs } else { 0.0 };
+    // Un valor absurdo en la duración original no debe disparar la búsqueda.
+    let diff = if original_secs.is_finite() && original_secs > 0.0 { (original_secs - secs).clamp(-900.0, 900.0) } else { 0.0 };
     // Recorte: offset en [-diff, 0]. Añadido: [0, -diff]. Con margen.
     let lo = (-diff).min(0.0) - 6.0;
     let hi = (-diff).max(0.0) + 6.0;
@@ -79,7 +80,7 @@ pub fn fit(envelope: &[f32], lines_ms: &[i64], original_secs: f64) -> Option<Fit
         .filter(|x| (x.0 - best_off).abs() > 1.0)
         .map(|x| x.1)
         .fold(avg, f64::max);
-    if sd <= 1e-9 || best <= 0.0 {
+    if !sd.is_finite() || !best.is_finite() || sd <= 1e-9 || best <= 0.0 {
         return None;
     }
     let z = (best - avg) / sd;
@@ -123,5 +124,29 @@ mod tests {
     #[test]
     fn silence_gives_nothing() {
         assert!(fit(&vec![0.0; 2000], LINES, 120.0).is_none());
+    }
+
+    #[test]
+    fn odd_inputs_never_panic() {
+        let mut x = 12345u32;
+        let mut noise = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (x >> 8) as f32 / 16_777_216.0
+                })
+                .collect()
+        };
+        for len in [0, 1, 5, 299, 300, 301, 2000, 6000] {
+            for orig in [0.0, 1.0, 10.0, 200.0, 1e9, -5.0] {
+                let _ = fit(&noise(len), LINES, orig);
+                let _ = fit(&noise(len), &[], orig);
+                let _ = fit(&noise(len), &[-5_000, 0, i64::MAX / 4], orig);
+            }
+        }
+        let nan = vec![f32::NAN; 2000];
+        assert!(fit(&nan, LINES, 120.0).is_none_or(|f| !f.confident));
+        let inf = vec![f32::INFINITY; 2000];
+        assert!(fit(&inf, LINES, 120.0).is_none_or(|f| !f.confident));
     }
 }
