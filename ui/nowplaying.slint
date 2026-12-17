@@ -61,7 +61,7 @@ component Stage inherits Rectangle {
             }
         }
     }
-    Visualizer {
+    if !App.android: Visualizer {
         x: 32px;
         width: parent.width - 64px;
         y: parent.height - self.height - 4px;

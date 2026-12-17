@@ -75,7 +75,8 @@ export component SettingsView inherits ScrollView {
 
         Card {
             title: "Actualizaciones";
-            Toggle { label: "Buscar y descargar automáticamente"; checked <=> App.auto-update; toggled => { App.settings-changed(); } }
+            Toggle { label: "Actualizar sola"; hint: "Las versiones estables se descargan e instalan solas"; checked <=> App.auto-update; toggled => { App.settings-changed(); } }
+            Toggle { label: "Recibir devbuilds"; hint: "Versiones de prueba: solo avisan, las instalas tú"; checked <=> App.devbuilds; toggled => { App.settings-changed(); } }
             Text { text: "Versión " + App.version; color: Theme.text; font-size: 14px; }
             HorizontalLayout { alignment: start; Chip { text: "Buscar ahora"; clicked => { App.check-update(); } } }
         }

@@ -106,6 +106,8 @@ impl Platform {
         std::fs::read_to_string(Path::new(id).with_extension("lrc")).ok()
     }
 
+    pub fn forget_folder(&self, _folder: &str) {}
+
     pub fn pick_folder(&self) {
         let tx = self.sender.clone();
         std::thread::spawn(move || {
@@ -202,8 +204,8 @@ impl Platform {
         &mut self.player
     }
 
-    pub fn install(&mut self, file: &Path) -> Result<bool, String> {
-        crate::updater::install(file)
+    pub fn install(&mut self, file: &Path, reopen: bool) -> Result<bool, String> {
+        crate::updater::install(file, reopen)
     }
 }
 

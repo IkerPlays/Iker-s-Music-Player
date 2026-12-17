@@ -22,4 +22,7 @@ pub enum Event {
     Seek(f64),
     Show,
     Quit,
+    /// Botón «atrás» de Android.
+    Back,
+    Rescan,
 }

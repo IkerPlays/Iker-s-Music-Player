@@ -210,6 +210,15 @@ impl App {
         if !self.restored {
             self.restored = true;
             self.platform.restore(self.session.position);
+            #[cfg(target_os = "android")]
+            {
+                let (ids, index) = self.platform.player.saved_ids();
+                let wanted = ids.get(index).cloned();
+                let list: Vec<&Track> = ids.iter().filter_map(|i| self.by_id.get(i).map(|&n| &self.tracks[n])).collect();
+                if let Some(start) = list.iter().position(|t| Some(&t.id) == wanted.as_ref()) {
+                    self.platform.player.restore_queue(&list, start, self.session.position);
+                }
+            }
         }
         if let Some(w) = self.window.upgrade() {
             w.global::<ui::App>().set_scanning(false);
@@ -372,9 +381,9 @@ impl App {
 
     fn check_update(&mut self, manual: bool) {
         self.last_update_check = Instant::now();
-        let tx = self.tx.clone();
+        let (tx, devbuilds) = (self.tx.clone(), self.settings.devbuilds);
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::Update(updater::check(), manual));
+            let _ = tx.send(Msg::Update(updater::check(devbuilds), manual));
         });
     }
 
@@ -400,7 +409,7 @@ impl App {
     fn install_update(&mut self) {
         let Some(file) = self.update_file.clone() else { return self.download_update() };
         self.save_session();
-        match self.platform.install(&file) {
+        match self.platform.install(&file, true) {
             Ok(true) => self.quit = true,
             Ok(false) => {}
             Err(e) => self.toast(&e),
@@ -428,6 +437,7 @@ impl App {
         g.set_animations(s.animations);
         g.set_close_to_tray(s.close_to_tray);
         g.set_auto_update(s.auto_update);
+        g.set_devbuilds(s.devbuilds);
         g.set_accent_from_cover(s.accent_from_cover);
         g.set_volume(s.volume);
         g.set_eq(ModelRc::new(VecModel::from(s.eq.to_vec())));
@@ -503,9 +513,11 @@ impl App {
                     g.set_update_version(u.version.as_str().into());
                     g.set_update_notes(u.notes.as_str().into());
                     g.set_update_state(1);
+                    // Las devbuild solo se avisan: instalarlas es decisión tuya.
+                    let automatic = self.settings.auto_update && !u.devbuild;
                     self.update = Some(u);
                     self.update_file = None;
-                    if self.settings.auto_update {
+                    if automatic {
                         self.download_update();
                     }
                 }
@@ -553,6 +565,26 @@ impl App {
                 }
             }
             Event::Quit => self.quit = true,
+            Event::Rescan => self.scan(),
+            Event::Back => self.back(),
+        }
+    }
+
+    /// Cierra lo que esté abierto; en la raíz (Android) deja la música sonando.
+    fn back(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        if g.get_open() {
+            g.set_open(false);
+        } else if !self.group.is_empty() {
+            self.group.clear();
+            self.refresh_list();
+        } else if g.get_view() != 0 {
+            g.set_view(0);
+            self.refresh_list();
+        } else {
+            #[cfg(target_os = "android")]
+            crate::platform::call("background", "");
         }
     }
 
@@ -891,7 +923,8 @@ impl Controller {
         on!(on_add_folder, |a| { a.platform.pick_folder(); });
         on!(on_remove_folder, |a, i: i32| {
             if (i as usize) < a.settings.folders.len() {
-                a.settings.folders.remove(i as usize);
+                let folder = a.settings.folders.remove(i as usize);
+                a.platform.forget_folder(&folder);
                 a.save_settings();
                 a.apply_settings();
                 a.scan();
@@ -908,9 +941,14 @@ impl Controller {
                 a.settings.animations = g.get_animations();
                 a.settings.close_to_tray = g.get_close_to_tray();
                 a.settings.auto_update = g.get_auto_update();
+                let channel = a.settings.devbuilds != g.get_devbuilds();
+                a.settings.devbuilds = g.get_devbuilds();
                 a.settings.accent_from_cover = g.get_accent_from_cover();
                 a.save_settings();
                 a.apply_settings();
+                if channel {
+                    a.check_update(true);
+                }
             }
         });
         on!(on_clear_lyrics, |a| {
@@ -945,17 +983,7 @@ impl Controller {
                 w.global::<ui::App>().set_update_state(0);
             }
         });
-        on!(on_close_overlay, |a| {
-            if let Some(w) = a.window.upgrade() {
-                let g = w.global::<ui::App>();
-                if g.get_open() {
-                    g.set_open(false);
-                } else if !a.group.is_empty() {
-                    a.group.clear();
-                    a.refresh_list();
-                }
-            }
-        });
+        on!(on_close_overlay, |a| { a.back(); });
     }
 
     /// Arranca el latido; ajusta solo su frecuencia.
@@ -991,5 +1019,12 @@ impl Controller {
         let mut a = self.inner.borrow_mut();
         a.save_session();
         a.save_settings();
+        // Versión estable ya descargada: se instala al salir, sin molestar.
+        #[cfg(not(target_os = "android"))]
+        if !a.quit && a.settings.auto_update && a.update.as_ref().is_some_and(|u| !u.devbuild) {
+            if let Some(file) = a.update_file.clone() {
+                let _ = a.platform.install(&file, false);
+            }
+        }
     }
 }

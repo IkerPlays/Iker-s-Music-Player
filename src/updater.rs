@@ -12,7 +12,7 @@ pub const CURRENT: &str = match option_env!("IKM_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-const API: &str = "https://api.github.com/repos/IkerPlays/Iker-s-Music-Player/releases/latest";
+const API: &str = "https://api.github.com/repos/IkerPlays/Iker-s-Music-Player/releases";
 const ALLOWED: &str = "https://github.com/IkerPlays/Iker-s-Music-Player/releases/download/";
 
 #[derive(Clone, Debug)]
@@ -23,6 +23,7 @@ pub struct Update {
     pub name: String,
     pub size: u64,
     pub sha256: String,
+    pub devbuild: bool,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +37,8 @@ struct Asset {
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
     body: Option<String>,
     assets: Vec<Asset>,
 }
@@ -50,11 +53,22 @@ fn asset_suffix() -> &'static str {
     }
 }
 
-pub fn check() -> Result<Option<Update>, String> {
-    let r: Release = get_json(API, &[], None).map_err(|e| e.to_string())?;
-    if !is_newer(&r.tag_name, CURRENT) {
-        return Ok(None);
-    }
+/// Canal estable: solo la última release normal. Con devbuilds: la más nueva de todas.
+pub fn check(devbuilds: bool) -> Result<Option<Update>, String> {
+    let releases: Vec<Release> = if devbuilds {
+        get_json(API, &[("per_page", "20")], None).map_err(|e| e.to_string())?
+    } else {
+        match get_json(&format!("{API}/latest"), &[], None) {
+            Ok(r) => vec![r],
+            Err(ureq::Error::StatusCode(404)) => Vec::new(),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let newest = releases
+        .into_iter()
+        .filter(|r| r.assets.iter().any(|a| a.name.ends_with(asset_suffix())))
+        .reduce(|best, r| if is_newer(&r.tag_name, &best.tag_name) { r } else { best });
+    let Some(r) = newest.filter(|r| is_newer(&r.tag_name, CURRENT)) else { return Ok(None) };
     let Some(a) = r.assets.into_iter().find(|a| a.name.ends_with(asset_suffix())) else {
         return Ok(None);
     };
@@ -70,6 +84,7 @@ pub fn check() -> Result<Option<Update>, String> {
         name: a.name,
         size: a.size,
         sha256,
+        devbuild: r.prerelease,
     }))
 }
 
@@ -125,12 +140,12 @@ pub fn download(u: &Update, dir: &Path, mut progress: impl FnMut(f32)) -> Result
 
 /// Lanza la instalación. Si devuelve `Ok(true)` la app debe cerrarse.
 #[cfg(not(target_os = "android"))]
-pub fn install(file: &Path) -> Result<bool, String> {
+pub fn install(file: &Path, reopen: bool) -> Result<bool, String> {
     #[cfg(windows)]
     {
-        // Instalador NSIS en modo silencioso; vuelve a abrir la app al acabar.
+        // Instalador NSIS en modo silencioso.
         std::process::Command::new(file)
-            .args(["/S", "/RUN"])
+            .args(if reopen { &["/S", "/RUN"][..] } else { &["/S"][..] })
             .spawn()
             .map_err(|e| e.to_string())?;
         Ok(true)
@@ -143,7 +158,9 @@ pub fn install(file: &Path) -> Result<bool, String> {
         std::fs::copy(file, &staged).map_err(|e| e.to_string())?;
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         std::fs::rename(&staged, &current).map_err(|e| e.to_string())?;
-        std::process::Command::new(&current).spawn().map_err(|e| e.to_string())?;
+        if reopen {
+            std::process::Command::new(&current).spawn().map_err(|e| e.to_string())?;
+        }
         Ok(true)
     }
 }

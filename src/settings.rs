@@ -16,6 +16,7 @@ pub struct Settings {
     pub animations: bool,
     pub close_to_tray: bool,
     pub auto_update: bool,
+    pub devbuilds: bool,
     pub skipped_version: String,
     pub accent_from_cover: bool,
 }
@@ -34,6 +35,7 @@ impl Default for Settings {
             animations: true,
             close_to_tray: true,
             auto_update: true,
+            devbuilds: false,
             skipped_version: String::new(),
             accent_from_cover: true,
         }
