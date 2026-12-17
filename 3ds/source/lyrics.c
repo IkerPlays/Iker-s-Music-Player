@@ -248,6 +248,16 @@ static void search(const Job *job)
     int count = text_queries(job->title, job->artist, name ? name + 1 : job->path, q);
     Best best = { 0 };
     bool reached = false;
+    /* Sin artista, lo más probable es la versión original, no una versión de otro grupo. */
+    bool nameless = count > 0;
+    for (int i = 0; i < count; i++) nameless &= !*q[i].artist;
+    Query original;
+    if (nameless && !superseded(job) && identify(job, &q[0], &original)) {
+        reached = true;
+        memmove(q + 1, q, (size_t)(count < MAX_QUERIES ? count : MAX_QUERIES - 1) * sizeof(Query));
+        q[0] = original;
+        if (count < MAX_QUERIES) count++;
+    }
     for (int i = 0; i < count && i < 3 && best.score < 1.0f && !superseded(job); i++) {
         lrclib(job, &q[i], false, &best);
         if (best.score < 1.0f) lrclib(job, &q[i], true, &best);

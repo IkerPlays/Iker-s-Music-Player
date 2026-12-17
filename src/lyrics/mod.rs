@@ -197,7 +197,7 @@ impl Search {
 }
 
 pub fn search(req: &Request) -> Outcome {
-    let queries = match &req.manual {
+    let mut queries = match &req.manual {
         Some(text) => matching::queries(text, "", ""),
         None => matching::queries(&req.title, &req.artist, &req.filename),
     };
@@ -207,6 +207,28 @@ pub fn search(req: &Request) -> Outcome {
     let mut s = Search::default();
     // En manual queremos ver todas las versiones, sin exigir la duración.
     let duration = req.duration;
+
+    // Sin artista, lo más probable es la versión original, no una versión de otro grupo.
+    if queries.iter().all(|q| q.artist.is_empty()) {
+        let q = &queries[0];
+        if let Ok(list) = providers::itunes(&q.title) {
+            s.answered = true;
+            let best = list
+                .into_iter()
+                .map(|o| {
+                    let score = queries
+                        .iter()
+                        .map(|q| matching::score(q, &o.title, &o.artist, matching::classify(duration, o.duration)))
+                        .fold(0.0, f64::max);
+                    (score, o)
+                })
+                .filter(|(score, _)| *score >= matching::ACCEPT)
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, o)) = best {
+                queries.insert(0, Query { title: o.title, artist: o.artist });
+            }
+        }
+    }
 
     for batch in queries.chunks(3) {
         s.lrclib(&queries, duration, batch);
