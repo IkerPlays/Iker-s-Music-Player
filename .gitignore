@@ -1,5 +1,8 @@
-node_modules/
-dist/
+target/
 *.jks
 *.keystore
-*.log
+.gradle/
+build/
+local.properties
+*.apk
+jniLibs/

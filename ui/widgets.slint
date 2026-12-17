@@ -1,0 +1,150 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Path {
+    in property <color> tint: Theme.text;
+    width: 22px;
+    height: 22px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: root.tint;
+}
+
+// Botón redondo con respuesta elástica al pulsar.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.text;
+    in property <length> size: 44px;
+    in property <length> glyph: size * 0.5;
+    in property <bool> solid: false;
+    in property <bool> dot: false;
+    callback clicked;
+    width: size;
+    height: size;
+    Rectangle {
+        width: area.pressed ? parent.width * 0.86 : area.has-hover ? parent.width * 1.05 : parent.width;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: root.solid ? Theme.accent : area.has-hover ? #ffffff1c : #ffffff00;
+        animate width { duration: Theme.mid; easing: cubic-bezier(0.34, 1.8, 0.5, 1); }
+        animate background { duration: Theme.fast; }
+    }
+    Icon {
+        commands: root.icon;
+        tint: root.tint;
+        width: area.pressed ? root.glyph * 0.8 : root.glyph;
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        animate width { duration: Theme.mid; easing: cubic-bezier(0.34, 2.0, 0.5, 1); }
+    }
+    if root.dot: Rectangle {
+        width: 5px;
+        height: 5px;
+        border-radius: 3px;
+        background: root.tint;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 7px;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 34px;
+    horizontal-stretch: 0;
+    border-radius: 17px;
+    background: active ? Theme.accent : area.has-hover ? #ffffff24 : #ffffff12;
+    animate background { duration: Theme.fast; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+// Barra deslizante. `moved` solo se emite al soltar, para no saturar el audio.
+export component Bar inherits Rectangle {
+    in property <float> value;
+    in property <bool> live: false;
+    callback moved(float);
+    property <float> shown: area.pressed ? clamp(area.mouse-x / root.width, 0, 1) : clamp(root.value, 0, 1);
+    height: 28px;
+    min-width: 60px;
+    Rectangle {
+        height: area.pressed || area.has-hover ? 8px : 5px;
+        border-radius: self.height / 2;
+        background: #ffffff2a;
+        animate height { duration: Theme.fast; }
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        width: area.pressed ? 18px : area.has-hover ? 14px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: parent.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.text;
+        animate width { duration: Theme.mid; easing: cubic-bezier(0.34, 1.8, 0.5, 1); }
+    }
+    area := TouchArea {
+        moved => { if (self.pressed && root.live) { root.moved(root.shown); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up) { root.moved(clamp(self.mouse-x / root.width, 0, 1)); }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <bool> checked;
+    callback toggled;
+    HorizontalLayout {
+        spacing: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        VerticalLayout {
+            alignment: center;
+            Text { text: root.label; color: Theme.text; font-size: 15px; wrap: word-wrap; }
+            if root.hint != "": Text { text: root.hint; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 46px;
+                height: 26px;
+                border-radius: 13px;
+                background: root.checked ? Theme.accent : #ffffff2a;
+                animate background { duration: Theme.mid; }
+                Rectangle {
+                    width: 20px;
+                    height: 20px;
+                    border-radius: 10px;
+                    y: 3px;
+                    x: root.checked ? 23px : 3px;
+                    background: white;
+                    animate x { duration: Theme.mid; easing: cubic-bezier(0.34, 1.6, 0.5, 1); }
+                }
+            }
+        }
+    }
+    TouchArea { clicked => { root.checked = !root.checked; root.toggled(); } }
+}

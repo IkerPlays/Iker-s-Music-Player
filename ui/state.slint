@@ -1,0 +1,111 @@
+export struct TrackRow {
+    id: string,
+    title: string,
+    subtitle: string,
+    time: string,
+    favorite: bool,
+    playing: bool,
+    usb: bool,
+}
+
+export struct GroupRow {
+    name: string,
+    detail: string,
+}
+
+// Puente con Rust: propiedades que él rellena y acciones que él atiende.
+export global App {
+    in-out property <int> view: 0;
+    in property <[TrackRow]> tracks;
+    in property <[GroupRow]> groups;
+    in property <string> group;
+    in property <string> heading: "Canciones";
+    in property <string> count;
+    in property <bool> scanning;
+    in property <bool> android;
+    in property <string> toast;
+    callback select-view(int);
+    callback search(string);
+    callback open-group(string);
+    callback close-group();
+    callback play-at(int);
+    callback shuffle-all();
+    callback favorite(string);
+    callback play-next(string);
+    callback enqueue(string);
+
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <image> backdrop-a;
+    in property <image> backdrop-b;
+    in property <bool> backdrop-front-b;
+    in property <float> progress;
+    in property <string> elapsed: "0:00";
+    in property <string> total: "0:00";
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <int> repeat;
+    in property <bool> is-favorite;
+    in property <[float]> levels;
+    in property <float> volume: 0.85;
+    in-out property <bool> open;
+    in-out property <int> tab: 0;
+    callback toggle();
+    callback next();
+    callback prev();
+    callback seek(float);
+    callback set-volume(float);
+    callback toggle-shuffle();
+    callback cycle-repeat();
+
+    in property <[TrackRow]> queue;
+    callback jump(int);
+    callback queue-remove(int);
+
+    in property <[string]> lines;
+    in property <int> line: -1;
+    in property <float> line-progress;
+    in property <string> plain;
+    in property <string> lyrics-status;
+    in property <string> lyrics-source;
+    in property <[string]> versions;
+    in property <int> version-index;
+    in-out property <bool> syncing;
+    callback lyric-tap(int);
+    callback offset(int);
+    callback reset-sync();
+    callback choose-version(int);
+    callback find-lyrics(string);
+
+    in property <[string]> folders;
+    callback add-folder();
+    callback remove-folder(int);
+    in-out property <bool> online-lyrics;
+    in-out property <bool> netease;
+    in-out property <string> lyrica-url;
+    in-out property <bool> karaoke;
+    in-out property <bool> animations: true;
+    in-out property <bool> close-to-tray;
+    in-out property <bool> auto-update;
+    in-out property <bool> accent-from-cover;
+    callback settings-changed();
+    callback clear-lyrics();
+    in property <[float]> eq: [0, 0, 0, 0, 0];
+    callback set-eq(int, float);
+    in property <int> sleep;
+    callback set-sleep(int);
+
+    in property <string> version;
+    in property <int> update-state;
+    in property <string> update-version;
+    in property <string> update-notes;
+    in property <float> update-progress;
+    callback check-update();
+    callback install-update();
+    callback skip-update();
+
+    callback close-overlay();
+}

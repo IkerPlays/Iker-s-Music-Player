@@ -1,0 +1,32 @@
+export global Theme {
+    in property <color> accent: #7c6cff;
+    out property <color> bg: #0b0c12;
+    out property <color> panel: #151722;
+    out property <color> raised: #1f2231;
+    out property <color> text: #f4f5fb;
+    out property <color> dim: #9ea3bd;
+    in property <bool> motion: true;
+    out property <duration> fast: root.motion ? 140ms : 0ms;
+    out property <duration> mid: root.motion ? 280ms : 0ms;
+    out property <duration> slow: root.motion ? 480ms : 0ms;
+}
+
+export global Icons {
+    out property <string> play: "M7 4.5 L20 12 L7 19.5 Z";
+    out property <string> pause: "M6 4 h4.5 v16 H6 Z M13.5 4 H18 v16 h-4.5 Z";
+    out property <string> next: "M5 5 L15 12 L5 19 Z M16 5 h3 v14 h-3 Z";
+    out property <string> prev: "M19 5 L9 12 L19 19 Z M5 5 h3 v14 H5 Z";
+    out property <string> shuffle: "M16 3 h5 v5 l-2 -2 l-4 4 l-1.5 -1.5 l4 -4 Z M3 6.5 L4.5 5 L21 21 L19.500 22.500 Z M16 21 h5 v-5 l-2 2 l-3 -3 l-1.5 1.5 l3 3 Z M3 17.500 L8.500 12 L10 13.500 L4.500 19 Z";
+    out property <string> repeat: "M7 6 h10 v-3 l5 4.500 l-5 4.500 v-3 H9 v4 H7 Z M17 18 H7 v3 l-5 -4.500 L7 12 v3 h8 v-4 h2 Z";
+    out property <string> heart: "M12 21 C5 15.500 2 12 2 8.300 C2 5.300 4.300 3 7.200 3 C9.100 3 10.900 4 12 5.700 C13.100 4 14.900 3 16.800 3 C19.700 3 22 5.300 22 8.300 C22 12 19 15.500 12 21 Z";
+    out property <string> note: "M9 3 L20 1.500 V16.500 A3.500 3 0 1 1 18 13.800 V6 L11 7 V19 A3.500 3 0 1 1 9 16.300 Z";
+    out property <string> disc: "M12 2 A10 10 0 1 0 12.010 2 Z M12 9 A3 3 0 1 1 11.990 9 Z";
+    out property <string> person: "M12 3 A4.500 4.500 0 1 0 12.010 3 Z M3 21 C3 16 7 14 12 14 C17 14 21 16 21 21 Z";
+    out property <string> usb: "M12 1 L15 6 H13 V14 L17 11.500 V10 H15.500 V7 H19.500 V10 H18.500 V12.500 L13 16 V18 A2.500 2.500 0 1 1 11 18 V14.500 L6 11.800 V10 A2 2 0 1 1 8 10 V11 L11 12.700 V6 H9 Z";
+    out property <string> gear: "M10 2 h4 l0.600 3 l2 1.200 l2.900 -1 l2 3.500 l-2.300 2 v2.600 l2.300 2 l-2 3.500 l-2.900 -1 l-2 1.200 l-0.600 3 h-4 l-0.600 -3 l-2 -1.200 l-2.900 1 l-2 -3.500 l2.300 -2 v-2.600 l-2.300 -2 l2 -3.500 l2.900 1 l2 -1.200 Z M12 8.500 A3.500 3.500 0 1 0 12.010 8.500 Z";
+    out property <string> down: "M4 8 L12 16 L20 8 L18 6 L12 12 L6 6 Z";
+    out property <string> back: "M15 4 L7 12 L15 20 L17 18 L11 12 L17 6 Z";
+    out property <string> more: "M12 3 a2 2 0 1 0 0.010 0 Z M12 10 a2 2 0 1 0 0.010 0 Z M12 17 a2 2 0 1 0 0.010 0 Z";
+    out property <string> close: "M5 6.500 L6.500 5 L12 10.500 L17.500 5 L19 6.500 L13.500 12 L19 17.500 L17.500 19 L12 13.500 L6.500 19 L5 17.500 L10.500 12 Z";
+    out property <string> volume: "M3 9 h4 l6 -5 v16 l-6 -5 H3 Z M16 8 C19 10 19 14 16 16 Z";
+}

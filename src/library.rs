@@ -1,0 +1,143 @@
+//! Canciones encontradas en las carpetas del usuario y en memorias USB.
+
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::picture::PictureType;
+use lofty::tag::{Accessor, ItemKey};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{Read, Seek};
+use std::path::{Path, PathBuf};
+
+pub const EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "mp4"];
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Track {
+    /// Ruta (PC) o URI de contenido (Android).
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub filename: String,
+    pub duration: f64,
+    #[serde(default)]
+    pub track_no: u32,
+    /// "local" o el identificador del volumen USB.
+    pub source: String,
+    #[serde(default)]
+    pub modified: u64,
+}
+
+impl Track {
+    /// Clave estable aunque cambie la letra de unidad del USB.
+    pub fn key(&self) -> String {
+        format!("{}|{}|{}", self.filename, self.title, self.duration.round())
+    }
+}
+
+pub struct Tags {
+    pub lyrics: Option<String>,
+    pub cover: Option<Vec<u8>>,
+}
+
+pub fn read_tags<R: Read + Seek>(reader: R, track: &mut Track) {
+    let Ok(probe) = lofty::probe::Probe::new(std::io::BufReader::new(reader)).guess_file_type() else { return };
+    let Ok(file) = probe.read() else { return };
+    let secs = file.properties().duration().as_secs_f64();
+    if secs > 0.0 {
+        track.duration = secs;
+    }
+    let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else { return };
+    let set = |dst: &mut String, v: Option<std::borrow::Cow<'_, str>>| {
+        if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
+            *dst = v.trim().to_string();
+        }
+    };
+    set(&mut track.title, tag.title());
+    set(&mut track.artist, tag.artist());
+    set(&mut track.album, tag.album());
+    track.track_no = tag.track().unwrap_or(0);
+}
+
+/// Carátula y letra incrustadas (solo se leen de la canción que suena).
+pub fn read_extras<R: Read + Seek>(reader: R) -> Tags {
+    let mut out = Tags { lyrics: None, cover: None };
+    let Ok(probe) = lofty::probe::Probe::new(std::io::BufReader::new(reader)).guess_file_type() else { return out };
+    let Ok(file) = probe.read() else { return out };
+    for tag in file.tags() {
+        if out.lyrics.is_none() {
+            out.lyrics = tag.get_string(ItemKey::UnsyncLyrics).or_else(|| tag.get_string(ItemKey::Lyrics)).map(str::to_string);
+        }
+        if out.cover.is_none() {
+            let pics = tag.pictures();
+            out.cover = pics
+                .iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or_else(|| pics.first())
+                .map(|p| p.data().to_vec());
+        }
+    }
+    out
+}
+
+fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name.starts_with('$') || name == "System Volume Information" {
+            continue;
+        }
+        let path = e.path();
+        match e.file_type() {
+            Ok(t) if t.is_dir() && depth < 12 => walk(&path, depth + 1, out),
+            Ok(t) if t.is_file() => {
+                let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase());
+                if ext.is_some_and(|x| EXTENSIONS.contains(&x.as_str())) {
+                    out.push(path);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Recorre una carpeta. Reutiliza lo ya leído si el archivo no cambió.
+pub fn scan(root: &Path, source: &str, known: &HashMap<String, Track>) -> Vec<Track> {
+    let mut paths = Vec::new();
+    walk(root, 0, &mut paths);
+    paths
+        .into_iter()
+        .map(|path| {
+            let id = path.to_string_lossy().into_owned();
+            let modified = path
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if let Some(old) = known.get(&id).filter(|t| t.modified == modified) {
+                return Track { source: source.to_string(), ..old.clone() };
+            }
+            let filename = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let mut t = Track { id, title: stem, filename, source: source.to_string(), modified, ..Default::default() };
+            if let Ok(f) = std::fs::File::open(&path) {
+                read_tags(f, &mut t);
+            }
+            t
+        })
+        .collect()
+}
+
+pub fn sort(tracks: &mut [Track]) {
+    tracks.sort_by_cached_key(|t| crate::core::matching::normalize(&t.title));
+}
+
+pub fn format_time(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}

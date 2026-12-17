@@ -1,7 +1,0 @@
-<?xml version='1.0' encoding='utf-8'?>
-<resources>
-    <string name="app_name">Iker\'s Music</string>
-    <string name="title_activity_main">Iker\'s Music</string>
-    <string name="package_name">com.ikerstudio.musicplayer</string>
-    <string name="custom_url_scheme">com.ikerstudio.musicplayer</string>
-</resources>

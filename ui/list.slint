@@ -1,0 +1,107 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { Icon, IconButton } from "widgets.slint";
+import { App, TrackRow } from "state.slint";
+
+export component Row inherits Rectangle {
+    in property <TrackRow> track;
+    in property <bool> removable;
+    callback clicked;
+    callback remove;
+    property <bool> menu;
+    height: 62px;
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height - 4px;
+        border-radius: 14px;
+        background: root.track.playing ? Theme.accent.with-alpha(0.20)
+            : area.pressed ? #ffffff1a : area.has-hover ? #ffffff0e : #ffffff00;
+        animate background { duration: Theme.fast; }
+    }
+    area := TouchArea { clicked => { if (root.menu) { root.menu = false; } else { root.clicked(); } } }
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 12px;
+                background: root.track.playing ? Theme.accent : Theme.raised;
+                animate background { duration: Theme.mid; }
+                Icon {
+                    commands: root.track.usb ? Icons.usb : Icons.note;
+                    tint: root.track.playing ? white : Theme.dim;
+                    width: 20px;
+                    height: 20px;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.track.title; color: root.track.playing ? Theme.accent.brighter(0.5) : Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
+            Text { text: root.track.subtitle; color: Theme.dim; font-size: 12px; overflow: elide; }
+        }
+        if !root.menu: Text { text: root.track.time; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+        if root.menu: VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.next; size: 40px; clicked => { App.play-next(root.track.id); root.menu = false; } }
+        }
+        if root.menu: VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.note; size: 40px; clicked => { App.enqueue(root.track.id); root.menu = false; } }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.removable ? Icons.close : Icons.heart;
+                size: 38px;
+                glyph: 17px;
+                tint: root.removable ? Theme.dim : root.track.favorite ? #ff5c8a : #ffffff40;
+                clicked => { if (root.removable) { root.remove(); } else { App.favorite(root.track.id); } }
+            }
+        }
+        if !root.removable: VerticalLayout {
+            alignment: center;
+            IconButton { icon: root.menu ? Icons.close : Icons.more; size: 34px; glyph: 16px; tint: Theme.dim; clicked => { root.menu = !root.menu; } }
+        }
+    }
+}
+
+export component TrackList inherits ListView {
+    for track[i] in App.tracks: Row {
+        track: track;
+        clicked => { App.play-at(i); }
+    }
+}
+
+export component GroupList inherits ListView {
+    for group in App.groups: Rectangle {
+        height: 58px;
+        Rectangle {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 4px;
+            border-radius: 14px;
+            background: area.has-hover ? #ffffff0e : #ffffff00;
+        }
+        HorizontalLayout {
+            padding-left: 18px;
+            padding-right: 18px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text { text: group.name; color: Theme.text; font-size: 15px; font-weight: 600; overflow: elide; }
+                Text { text: group.detail; color: Theme.dim; font-size: 12px; }
+            }
+        }
+        area := TouchArea { clicked => { App.open-group(group.name); } }
+    }
+}
