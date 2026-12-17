@@ -74,7 +74,7 @@ public class MusicPlayerPlugin extends Plugin {
                         return;
                     }
                     action.run(player);
-                    if (!call.isReleased() && !"getQueue".equals(call.getMethodName())) call.resolve();
+                    if (!"getQueue".equals(call.getMethodName())) call.resolve();
                 } catch (Exception e) {
                     call.reject(e.getMessage());
                 }
