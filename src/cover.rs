@@ -47,23 +47,41 @@ pub fn prune(data: &Path) {
 
 /// Carátula de la canción: del disco si ya se buscó, y si no, de iTunes. Es lento: usar en un hilo aparte.
 pub fn find(data: &Path, t: &Track) -> Option<Vec<u8>> {
+    search(data, t, matching::queries(&t.title, &t.artist, &t.filename), "no")
+}
+
+/// Igual, pero con el artista y el título que identificó la letra (más fiables que el nombre del archivo).
+pub fn find_as(data: &Path, t: &Track, title: &str, artist: &str) -> Option<Vec<u8>> {
+    let known = matching::Query { title: title.to_string(), artist: artist.to_string() };
+    search(data, t, vec![known], "nx")
+}
+
+/// `miss`: extensión del marcador de "no encontrada" (cada tipo de búsqueda tiene el suyo).
+fn search(data: &Path, t: &Track, queries: Vec<matching::Query>, miss_ext: &str) -> Option<Vec<u8>> {
     let dir = data.join("caratulas");
     let _ = std::fs::create_dir_all(&dir);
-    let (hit, miss) = files(&dir, t);
+    let (hit, _) = files(&dir, t);
+    let miss = hit.with_extension(miss_ext);
     if let Ok(bytes) = std::fs::read(&hit) {
         return Some(bytes);
     }
     if age_days(&miss).is_some_and(|d| d < MISS_DAYS) {
         return None;
     }
-    let queries = matching::queries(&t.title, &t.artist, &t.filename);
     let mut answered = false;
     for q in queries.iter().filter(|q| !q.title.is_empty()).take(3) {
         let Ok(list) = providers::itunes_covers(format!("{} {}", q.artist, q.title).trim()) else { continue };
         answered = true;
         let best = list
             .into_iter()
-            .map(|(o, url)| (matching::score(q, &o.title, &o.artist, matching::classify(t.duration, o.duration)), url))
+            .filter_map(|(o, url)| {
+                let length = matching::classify(t.duration, o.duration);
+                // Un título suelto y genérico ("Random") solo vale si dura lo mismo que el archivo.
+                if q.artist.is_empty() && !matches!(length, matching::Length::Exact | matching::Length::Close) {
+                    return None;
+                }
+                Some((matching::score(q, &o.title, &o.artist, length), url))
+            })
             .filter(|(score, _)| *score >= matching::ACCEPT)
             .max_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, url)) = best {

@@ -62,6 +62,7 @@ struct App {
     update_file: Option<PathBuf>,
     busy_updating: bool,
     restored: bool,
+    cover_for: Option<String>,
     pub quit: bool,
 }
 
@@ -451,6 +452,25 @@ impl App {
         });
     }
 
+    /// Sin carátula, la canción que identificó la letra (artista y título verdaderos) sirve para buscarla.
+    fn cover_from_lyrics(&mut self, id: &str) {
+        if !self.settings.online_covers || self.cover_for.as_deref() == Some(id) {
+            return;
+        }
+        let Some(v) = self.lyrics.as_ref().and_then(|l| l.current()).filter(|v| v.score >= 0.8 && !v.artist.is_empty()) else { return };
+        let Some(t) = self.track(id).cloned() else { return };
+        // La clave del archivo no cambia: la carátula queda guardada para esa canción.
+        let (title, artist) = (v.title.clone(), v.artist.clone());
+        let (tx, data) = (self.tx.clone(), self.data.clone());
+        let id = id.to_string();
+        std::thread::spawn(move || {
+            let art = cover::find_as(&data, &t, &title, &artist).and_then(|b| art::make(&b));
+            if art.is_some() {
+                let _ = tx.send(Msg::Art(id, art));
+            }
+        });
+    }
+
     fn duration(&mut self) -> f64 {
         self.platform.player().state().duration
     }
@@ -604,6 +624,11 @@ impl App {
                 if self.current.as_ref() != Some(&id) {
                     return;
                 }
+                // Una carátula ya puesta (la de la letra) no se borra porque la otra búsqueda llegue sin nada.
+                if art.is_none() && self.cover_for.as_deref() == Some(id.as_str()) {
+                    return;
+                }
+                self.cover_for = art.is_some().then(|| id.clone());
                 g.set_has_cover(art.is_some());
                 let (backdrop, accent) = match art {
                     Some(a) => {
@@ -635,6 +660,7 @@ impl App {
                     self.lyrics = Some(l);
                     self.show_lyrics();
                     self.maybe_align();
+                    self.cover_from_lyrics(&id);
                 }
             }
             Msg::Envelope(id, envelope) => {
@@ -884,6 +910,7 @@ impl Controller {
             update_file: None,
             busy_updating: false,
             restored: false,
+            cover_for: None,
             quit: false,
         };
         app.last_volumes = app.platform.volumes_signature();
