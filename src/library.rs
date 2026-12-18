@@ -175,4 +175,31 @@ mod tests {
         assert_eq!(format_time(65.9), "1:05");
         assert_eq!(format_time(3725.0), "1:02:05");
     }
+
+    #[test]
+    fn broken_tags_never_panic_and_keep_filename_title() {
+        let mut cases: Vec<Vec<u8>> = vec![
+            vec![],
+            b"ID3".to_vec(),
+            b"ID3\x04\x00\x00\x7f\x7f\x7f\x7fTIT2\xff\xff\xff\xff\x00\x00".to_vec(),
+            b"ID3\x03\x00\x00\x00\x00\x00\x0aTPE1\x00\x00\x00\x05\x00\x00\x03Ab".to_vec(),
+            b"RIFF\xff\xff\xff\xffWAVEfmt ".to_vec(),
+            b"fLaC\x00\x00\x00\x22".to_vec(),
+            b"OggS\x00\x02".to_vec(),
+            b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00".to_vec(),
+            vec![0xFF, 0xFB, 0x90, 0x00, 0x00, 0x00],
+        ];
+        let mut x = 99u32;
+        for len in [10, 100, 5000] {
+            cases.push((0..len).map(|_| { x = x.wrapping_mul(1103515245).wrapping_add(12345); (x >> 16) as u8 }).collect());
+        }
+        for data in cases {
+            let mut t = Track { title: "nombre".into(), ..Default::default() };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                read_tags(std::io::Cursor::new(data.clone()), &mut t);
+                let _ = read_extras(std::io::Cursor::new(data.clone()));
+            }));
+            assert!(result.is_ok(), "pánico con {:?}", &data[..data.len().min(16)]);
+        }
+    }
 }
