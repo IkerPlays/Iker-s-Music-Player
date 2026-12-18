@@ -1,4 +1,4 @@
-Devbuild 1.1.1-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.1.1-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
 
 - Arreglado: el aviso de actualización se salía de la pantalla cuando las notas eran largas y no se veían los botones. Ahora las notas tienen su propia zona con scroll.
 - Reconocimiento por el sonido (AcoustID) activado para todos con la clave de la app. Si el nombre del archivo no da con la canción, se identifica por su huella de audio. Puedes poner tu propia clave en Ajustes.
@@ -19,3 +19,4 @@ Devbuild 1.1.1-dev.9 (prueba, no se instala sola salvo que actives las devbuilds
 - Letras: si el artista solo lo conoce NetEase (caso de «Random» de Sobrem y Silentroom), se vuelve a preguntar a LRCLIB con ese artista y se prefieren las letras sincronizadas de la duración de tu archivo.
 - Nuevo: en Cola, botón «Guardar como playlist».
 - PC: la memoria se recorta también con la ventana a la vista (cada pocos minutos), no solo escondida en la bandeja.
+- Nuevo: si una canción no trae carátula, la app la busca en Internet (iTunes), la guarda en el dispositivo y la usa en la pantalla de reproducción y para los colores. Se puede desactivar en Ajustes («Buscar carátulas en Internet»).
