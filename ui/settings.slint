@@ -45,7 +45,7 @@ export component SettingsView inherits ScrollView {
             }
             Text { text: "Reconocer por el sonido: clave de AcoustID (opcional)"; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
             LineEdit {
-                placeholder-text: "Clave gratuita de acoustid.org/new-application";
+                placeholder-text: "Opcional: tu propia clave (si no, se usa la de la app)";
                 text <=> App.acoustid-key;
                 accepted => { App.settings-changed(); }
             }

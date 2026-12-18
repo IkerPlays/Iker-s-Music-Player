@@ -330,7 +330,10 @@ impl App {
         let (tx, cache) = (self.tx.clone(), self.cache.clone());
         let t = t.clone();
         let (online, netease, lyrica_url) = (self.settings.online_lyrics, self.settings.netease, self.settings.lyrica_url.trim().to_string());
-        let acoustid = self.settings.acoustid_key.trim().to_string();
+        let acoustid = match self.settings.acoustid_key.trim() {
+            "" => crate::lyrics::fingerprint::DEFAULT_KEY.to_string(),
+            own => own.to_string(),
+        };
         std::thread::spawn(move || {
             let key = t.key();
             let send = |l: Option<Lyrics>, status: &'static str| {

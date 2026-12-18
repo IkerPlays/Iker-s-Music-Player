@@ -49,6 +49,9 @@ jobs:
       - name: Letras con los servicios reales
         continue-on-error: true
         run: cargo run --example probe
+      - name: Artista de títulos genéricos
+        continue-on-error: true
+        run: cargo run --example probe_random
 
   desktop:
     needs: info

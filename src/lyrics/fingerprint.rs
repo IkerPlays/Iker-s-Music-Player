@@ -2,6 +2,10 @@
 //! AcoustID. Es gratis, pero pide una clave personal de aplicación (acoustid.org/new-application).
 //! Sirve cuando el nombre del archivo no tiene nada que ver con la canción.
 
+/// Clave de aplicación de Iker's Music Player (las claves de aplicación de AcoustID van dentro de las apps).
+/// Quien ponga la suya en Ajustes usa la suya.
+pub const DEFAULT_KEY: &str = "RSRuu2D4jf";
+
 use crate::decode::Stream;
 use crate::http::get_json;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
