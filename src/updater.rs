@@ -116,7 +116,14 @@ pub fn download(u: &Update, dir: &Path, mut progress: impl FnMut(f32)) -> Result
         return Ok(target);
     }
     let part = target.with_extension("part");
-    let mut res = crate::http::agent().get(&u.url).call().map_err(|e| e.to_string())?;
+    // Sin límite una conexión colgada dejaría la descarga eternamente a medias.
+    let mut res = crate::http::agent()
+        .get(&u.url)
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(30 * 60)))
+        .build()
+        .call()
+        .map_err(|e| e.to_string())?;
     let mut reader = res.body_mut().with_config().limit(400 * 1024 * 1024).reader();
     let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     let mut buf = vec![0; 64 * 1024];
