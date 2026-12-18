@@ -1,5 +1,4 @@
-Devbuild 1.1.0-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.1.0-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
 
-- Letras: un resultado raro de LRCLIB, iTunes o NetEase ya no hace perder toda la búsqueda; solo se descarta ese resultado.
-- Actualizador (PC y Android): la descarga tiene un tiempo máximo y no se queda colgada si se corta la conexión.
-- Incluye lo de las devbuilds anteriores: archivos de audio dañados que ya no cierran la app, ajustes corregidos al abrir, atajos de teclado en PC, recuperación del audio y mejoras del 3DS.
+- 3DS: un FLAC o WAV con frecuencia 0, o un OGG sin información válida, ya no pueden cerrar la app: se salta la canción.
+- Incluye lo de las devbuilds anteriores: letras más robustas ante respuestas raras, descarga de actualizaciones con tiempo máximo, archivos de audio dañados que ya no cierran la app en PC, ajustes corregidos al abrir, atajos de teclado en PC y mejoras del 3DS.

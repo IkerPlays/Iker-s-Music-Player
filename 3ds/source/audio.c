@@ -113,13 +113,13 @@ static bool open_source(const char *path, int *duration)
         kind = KIND_FLAC;
         channels = flac->channels;
         rate = (int)flac->sampleRate;
-        *duration = (int)(flac->totalPCMFrameCount * 1000 / flac->sampleRate);
+        *duration = flac->sampleRate ? (int)(flac->totalPCMFrameCount * 1000 / flac->sampleRate) : 0;
     } else if (!strcasecmp(dot, ".wav")) {
         if (!drwav_init_file(&wav, path, NULL)) return false;
         kind = KIND_WAV;
         channels = wav.channels;
         rate = (int)wav.sampleRate;
-        *duration = (int)(wav.totalPCMFrameCount * 1000 / wav.sampleRate);
+        *duration = wav.sampleRate ? (int)(wav.totalPCMFrameCount * 1000 / wav.sampleRate) : 0;
     } else if (!strcasecmp(dot, ".ogg")) {
         FILE *f = fopen(path, "rb");
         if (!f) return false;
@@ -129,6 +129,10 @@ static bool open_source(const char *path, int *duration)
         }
         kind = KIND_OGG;
         vorbis_info *info = ov_info(&ogg, -1);
+        if (!info) {
+            close_source();
+            return false;
+        }
         channels = info->channels;
         rate = (int)info->rate;
         *duration = (int)ov_time_total(&ogg, -1);
