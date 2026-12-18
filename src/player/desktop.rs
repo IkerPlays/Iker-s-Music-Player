@@ -438,3 +438,44 @@ impl Player for DesktopPlayer {
         std::array::from_fn(|i| if playing { f32::from_bits(self.shared.levels[i].load(Relaxed)) } else { 0.0 })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Amplitud de salida (pico, ya estabilizada) de un seno puro.
+    fn gain_at(filter: Biquad, tone: f32, rate: f32) -> f32 {
+        let mut f = filter;
+        let mut peak = 0.0f32;
+        for n in 0..(rate as usize * 2) {
+            let y = f.run((std::f32::consts::TAU * tone * n as f32 / rate).sin());
+            if n > rate as usize {
+                peak = peak.max(y.abs());
+            }
+        }
+        peak
+    }
+
+    #[test]
+    fn peaking_band_boosts_only_its_frequency() {
+        let rate = 44_100.0;
+        let boost = Biquad::peaking(910.0, 12.0, rate);
+        let at = gain_at(boost, 910.0, rate);
+        assert!((at - 3.98).abs() < 0.2, "+12 dB en su banda: {at}");
+        assert!((gain_at(boost, 60.0, rate) - 1.0).abs() < 0.1);
+        assert!((gain_at(boost, 14_000.0, rate) - 1.0).abs() < 0.1);
+        let cut = Biquad::peaking(910.0, -12.0, rate);
+        assert!((gain_at(cut, 910.0, rate) - 0.25).abs() < 0.05);
+    }
+
+    #[test]
+    fn flat_bands_are_transparent_and_stable_at_any_rate() {
+        for rate in [8_000.0, 22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            for freq in EQ_FREQS {
+                assert!((gain_at(Biquad::peaking(freq, 0.0, rate), 1_000.0, rate) - 1.0).abs() < 0.01);
+                // Con la ganancia máxima nunca se dispara.
+                assert!(gain_at(Biquad::peaking(freq, 12.0, rate), freq.min(rate * 0.4), rate) < 6.0);
+            }
+        }
+    }
+}
