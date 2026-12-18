@@ -570,7 +570,13 @@ impl App {
         let Some(w) = self.window.upgrade() else { return };
         let g = w.global::<ui::App>();
         match msg {
-            Msg::Library(t) => self.set_library(t),
+            Msg::Library(t) => {
+                // La biblioteca se recuerda: la próxima vez la lista sale al instante y solo se leen
+                // las etiquetas de los archivos nuevos o cambiados.
+                let local: Vec<&Track> = t.iter().filter(|x| x.source == "local").collect();
+                settings::save(&self.path("biblioteca.json"), &local);
+                self.set_library(t);
+            }
             Msg::Art(id, art) => {
                 if self.current.as_ref() != Some(&id) {
                     return;
@@ -862,6 +868,10 @@ impl Controller {
         app.platform.player().set_volume(volume);
         app.platform.player().set_eq(eq);
         app.apply_settings();
+        let cached: Vec<Track> = settings::load(&app.path("biblioteca.json"));
+        if !cached.is_empty() {
+            app.set_library(cached.into_iter().filter(|t| t.source == "local").collect());
+        }
         app.refresh_list();
         app.scan();
         if app.settings.auto_update {
