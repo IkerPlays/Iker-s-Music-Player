@@ -225,6 +225,17 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 vertical-stretch: 1;
+                // Al cambiar de sección o abrir un grupo, el contenido entra con un fundido y un pequeño deslizamiento.
+                property <int> screen: App.view * 2 + (App.group == "" ? 0 : 1);
+                property <bool> settled: true;
+                changed screen => { self.settled = false; settle.running = true; }
+                settle := Timer {
+                    interval: 16ms;
+                    running: false;
+                    triggered => { self.running = false; parent.settled = true; }
+                }
+                opacity: self.settled ? 1.0 : 0.0;
+                animate opacity { duration: self.settled ? Theme.mid : 0ms; easing: ease-out; }
                 if App.view < 6 && App.groups.length == 0: TrackList { }
                 if App.view < 6 && App.groups.length > 0: GroupList { }
                 if App.view < 6 && App.groups.length == 0 && App.tracks.length == 0 && !App.scanning: VerticalLayout {
