@@ -419,4 +419,51 @@ mod tests {
         assert_eq!(t[2].1.ms, 22_000);
         assert_eq!(t[3].1.ms, 32_000);
     }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ikm-cache-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn cache_roundtrip_corruption_and_clear() {
+        let d = temp("rt");
+        let cache = Cache::new(&d);
+        assert!(cache.load("cancion").is_none());
+        cache.save("cancion", &lyrics());
+        let back = cache.load("cancion").expect("guardada");
+        assert_eq!(back.versions.len(), 1);
+        assert_eq!(back.versions[0].synced.len(), 6);
+        assert!(cache.load("otra").is_none());
+
+        // Un archivo a medias (corte de luz) se ignora en vez de romper nada.
+        std::fs::write(cache.path("cancion"), b"{\"versions\": [").unwrap();
+        assert!(cache.load("cancion").is_none());
+
+        cache.save("cancion", &lyrics());
+        cache.clear();
+        assert!(cache.load("cancion").is_none());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn misses_expire_but_hits_do_not() {
+        let d = temp("miss");
+        let cache = Cache::new(&d);
+        cache.save_miss("nada");
+        assert!(cache.load("nada").is_some(), "un fallo reciente se recuerda");
+        let age = |cache: &Cache, key: &str| {
+            let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(cache.path(key)).unwrap()).unwrap();
+            v["saved_at"] = serde_json::json!(1);
+            std::fs::write(cache.path(key), serde_json::to_vec(&v).unwrap()).unwrap();
+        };
+        age(&cache, "nada");
+        assert!(cache.load("nada").is_none(), "un fallo viejo se vuelve a buscar");
+        cache.save("hay", &lyrics());
+        age(&cache, "hay");
+        assert!(cache.load("hay").is_some(), "una letra encontrada no caduca");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
