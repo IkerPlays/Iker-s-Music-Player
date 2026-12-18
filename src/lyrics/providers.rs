@@ -118,6 +118,40 @@ pub fn itunes(term: &str) -> Result<Vec<Original>, ureq::Error> {
         .collect())
 }
 
+/// Canciones de iTunes con la dirección de su carátula.
+pub fn itunes_covers(term: &str) -> Result<Vec<(Original, String)>, ureq::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Item {
+        #[serde(default, deserialize_with = "nullable")]
+        track_name: String,
+        #[serde(default, deserialize_with = "nullable")]
+        artist_name: String,
+        #[serde(default, deserialize_with = "nullable")]
+        track_time_millis: f64,
+        #[serde(default, deserialize_with = "nullable")]
+        artwork_url100: String,
+    }
+    #[derive(Deserialize)]
+    struct Page {
+        #[serde(default)]
+        results: Vec<serde_json::Value>,
+    }
+    let page: Page = get_json(
+        "https://itunes.apple.com/search",
+        &[("term", term), ("entity", "song"), ("limit", "8")],
+        None,
+    )?;
+    Ok(rows::<Item>(page.results)
+        .into_iter()
+        .filter(|i| i.artwork_url100.starts_with("https://"))
+        .map(|i| {
+            let big = i.artwork_url100.replace("100x100bb", "600x600bb");
+            (Original { title: i.track_name, artist: i.artist_name, duration: i.track_time_millis / 1000.0 }, big)
+        })
+        .collect())
+}
+
 /// Catálogo de Deezer (API pública, sin clave): sirve para encontrar, entre las muchas canciones
 /// con el mismo título, las que duran lo mismo que nuestro archivo.
 pub fn deezer(title: &str, index: usize) -> Result<Vec<Original>, ureq::Error> {

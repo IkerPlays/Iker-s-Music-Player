@@ -9,6 +9,8 @@ pub struct Settings {
     pub eq: [f32; 5],
     pub folders: Vec<String>,
     pub online_lyrics: bool,
+    /// Buscar en Internet la carátula de las canciones que no la traen.
+    pub online_covers: bool,
     pub netease: bool,
     pub lyrica_url: String,
     /// Clave gratuita de AcoustID para reconocer canciones por su sonido.
@@ -32,6 +34,7 @@ impl Default for Settings {
             eq: [0.0; 5],
             folders: Vec::new(),
             online_lyrics: true,
+            online_covers: true,
             netease: true,
             lyrica_url: String::new(),
             acoustid_key: String::new(),

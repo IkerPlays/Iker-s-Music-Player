@@ -7,6 +7,7 @@ pub mod ui {
 
 pub mod app;
 mod art;
+pub mod cover;
 pub mod core;
 mod decode;
 pub mod http;

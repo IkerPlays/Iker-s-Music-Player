@@ -34,6 +34,7 @@ export component SettingsView inherits ScrollView {
 
         Card {
             title: "Letras";
+            Toggle { label: "Buscar carátulas en Internet"; hint: "Solo para canciones que no traen la suya"; checked <=> App.online-covers; toggled => { App.settings-changed(); } }
             Toggle { label: "Buscar letras en Internet"; checked <=> App.online-lyrics; toggled => { App.settings-changed(); } }
             Toggle { label: "Usar NetEase como último recurso"; hint: "Usa una API no oficial de un servicio chino"; checked <=> App.netease; toggled => { App.settings-changed(); } }
             Toggle { label: "Barra de karaoke"; checked <=> App.karaoke; toggled => { App.settings-changed(); } }

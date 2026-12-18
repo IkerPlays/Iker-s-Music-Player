@@ -21,6 +21,12 @@ pub fn agent() -> &'static ureq::Agent {
     })
 }
 
+/// GET que devuelve los bytes de un archivo (una carátula, por ejemplo), con un tope de tamaño.
+pub fn get_bytes(url: &str, limit: u64) -> Result<Vec<u8>, ureq::Error> {
+    let req = agent().get(url).config().timeout_global(Some(Duration::from_secs(15))).build();
+    req.call()?.body_mut().with_config().limit(limit).read_to_vec()
+}
+
 /// GET que devuelve JSON, con parámetros ya escapados.
 pub fn get_json<T: serde::de::DeserializeOwned>(
     url: &str,

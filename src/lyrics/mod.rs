@@ -1,7 +1,7 @@
 //! Búsqueda, puntuación y caché de letras.
 
 pub mod fingerprint;
-mod providers;
+pub(crate) mod providers;
 
 use crate::core::matching::{self, Length, Query};
 use crate::core::{align, lrc};

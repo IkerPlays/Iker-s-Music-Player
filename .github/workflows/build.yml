@@ -49,9 +49,9 @@ jobs:
       - name: Letras con los servicios reales
         continue-on-error: true
         run: cargo run --example probe
-      - name: Artista de títulos genéricos
+      - name: Carátulas por Internet
         continue-on-error: true
-        run: cargo run --example probe_random
+        run: cargo run --example probe_cover
       - name: Clave de AcoustID
         continue-on-error: true
         run: cargo run --example probe_acoustid

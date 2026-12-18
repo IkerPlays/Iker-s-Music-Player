@@ -7,7 +7,7 @@ use crate::lyrics::{self, Lyrics};
 use crate::platform::{Event, Platform};
 use crate::settings::{self, Session, Settings};
 use crate::updater::{self, Update};
-use crate::{art, decode, ui, AppWindow};
+use crate::{art, cover, decode, ui, AppWindow};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -332,8 +332,11 @@ impl App {
 
         let tx = self.tx.clone();
         let id = t.id.clone();
+        let (covers, data, for_cover) = (self.settings.online_covers, self.data.clone(), t.clone());
         std::thread::spawn(move || {
-            let art = Platform::open(&id).and_then(|f| library::read_extras(f).cover).and_then(|b| art::make(&b));
+            let own = Platform::open(&id).and_then(|f| library::read_extras(f).cover).and_then(|b| art::make(&b));
+            // Sin carátula propia, se busca una en Internet (si está permitido).
+            let art = own.or_else(|| if covers { cover::find(&data, &for_cover).and_then(|b| art::make(&b)) } else { None });
             let _ = tx.send(Msg::Art(id, art));
         });
         self.find_lyrics(&t, None, false);
@@ -557,6 +560,7 @@ impl App {
         let s = &self.settings;
         g.set_folders(strings(s.folders.clone()));
         g.set_online_lyrics(s.online_lyrics);
+        g.set_online_covers(s.online_covers);
         g.set_netease(s.netease);
         g.set_lyrica_url(s.lyrica_url.as_str().into());
         g.set_acoustid_key(s.acoustid_key.as_str().into());
@@ -1164,6 +1168,7 @@ impl Controller {
             if let Some(w) = a.window.upgrade() {
                 let g = w.global::<ui::App>();
                 a.settings.online_lyrics = g.get_online_lyrics();
+                a.settings.online_covers = g.get_online_covers();
                 a.settings.netease = g.get_netease();
                 a.settings.lyrica_url = g.get_lyrica_url().to_string();
                 a.settings.acoustid_key = g.get_acoustid_key().trim().to_string();
