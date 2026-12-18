@@ -4,4 +4,6 @@ Devbuild 1.1.0-dev.8 (prueba, no se instala sola salvo que actives las devbuilds
 - Letras, búsqueda automática más insistente: si lo que sobra del nombre es basura ("Random - Full layout (GDGT FFA - R3)"), prueba también solo el título y decide por la duración. También prueba cada trozo del nombre, la búsqueda libre y iTunes con varias consultas, y acepta títulos del tipo "Zero To Hero - From ... Soundtrack".
 - Los "no encontrada" guardados con la detección anterior se descartan: vuelve a buscarlas todas.
 - PC: con la ventana escondida en la bandeja la app devuelve su memoria al sistema (Windows y Linux).
+- Letra: las líneas se apagan poco a poco según su distancia a la que suena, la activa se desliza al entrar y mientras se busca aparecen tres puntos que respiran.
+- Sin conexión, la búsqueda de letra reintenta sola cada 15 s (hasta 3 veces) en vez de rendirse.
 - 3DS: misma detección de nombres y búsqueda automática más insistente.

@@ -195,3 +195,6 @@ impl Platform {
         }
     }
 }
+
+/// En Android el sistema ya gestiona la memoria de la app en segundo plano.
+pub fn trim_memory() {}

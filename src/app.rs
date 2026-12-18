@@ -270,6 +270,7 @@ impl App {
         let Some(w) = self.window.upgrade() else { return };
         let g = w.global::<ui::App>();
         g.set_lyrics_status("Buscando la letra…".into());
+        g.set_lyrics_searching(true);
         let (tx, cache) = (self.tx.clone(), self.cache.clone());
         let t = t.clone();
         let (online, netease, lyrica_url) = (self.settings.online_lyrics, self.settings.netease, self.settings.lyrica_url.trim().to_string());
@@ -299,15 +300,26 @@ impl App {
                 send(None, "La búsqueda en Internet está desactivada");
                 return;
             }
-            let outcome = lyrics::search(&lyrics::Request {
-                title: t.title.clone(),
-                artist: t.artist.clone(),
-                filename: t.filename.clone(),
-                duration: t.duration,
-                manual,
-                allow_netease: netease,
-                lyrica_url,
-            });
+            let run = || {
+                lyrics::search(&lyrics::Request {
+                    title: t.title.clone(),
+                    artist: t.artist.clone(),
+                    filename: t.filename.clone(),
+                    duration: t.duration,
+                    manual: manual.clone(),
+                    allow_netease: netease,
+                    lyrica_url: lyrica_url.clone(),
+                })
+            };
+            let mut outcome = run();
+            // Sin conexión (wifi que tarda en volver, por ejemplo): reintenta sola.
+            for _ in 0..3 {
+                if !matches!(outcome, lyrics::Outcome::Offline) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                outcome = run();
+            }
             match outcome {
                 lyrics::Outcome::Found(l) => {
                     cache.save(&key, &l);
@@ -487,6 +499,7 @@ impl App {
                 if self.current.as_ref() != Some(&id) {
                     return;
                 }
+                g.set_lyrics_searching(false);
                 if !status.is_empty() {
                     g.set_lyrics_status(status.into());
                 }

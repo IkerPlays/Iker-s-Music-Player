@@ -42,6 +42,8 @@ component Synced inherits Rectangle {
         for text[i] in App.lines: Rectangle {
             property <bool> active: i == App.line;
             property <bool> past: i < App.line;
+            // Cuanto más lejos de la línea que suena, más se apaga.
+            property <float> glow: self.active ? 1.0 : clamp(0.66 - abs(i - App.line) * 0.1, 0.16, 0.66);
             function report() { if (self.active) { root.center = self.y + self.height / 2; } }
             init => { self.report(); }
             changed active => { self.report(); }
@@ -49,15 +51,16 @@ component Synced inherits Rectangle {
             changed height => { self.report(); }
             min-height: label.preferred-height + 18px;
             label := Text {
-                x: 20px;
+                x: parent.active ? 22px : 16px;
                 width: parent.width - 40px;
                 y: 9px;
                 text: text != "" ? text : "• • •";
                 wrap: word-wrap;
                 font-size: parent.active ? 25px : 21px;
                 font-weight: 800;
-                color: parent.active ? Theme.text : parent.past ? #ffffff40 : #ffffff70;
+                color: Theme.text.with-alpha(parent.glow);
                 animate color { duration: Theme.mid; }
+                animate x { duration: Theme.slow; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 animate font-size { duration: Theme.mid; easing: cubic-bezier(0.34, 1.4, 0.5, 1); }
             }
             if App.karaoke && self.active && text != "": Rectangle {
@@ -135,8 +138,21 @@ export component LyricsView inherits VerticalLayout {
                 Text { text: App.plain; color: Theme.text; font-size: 17px; wrap: word-wrap; }
             }
         }
+        if App.lines.length == 0 && App.plain == "" && App.lyrics-searching: Rectangle {
+            // Tres puntos que respiran mientras se busca.
+            for k in 3: Rectangle {
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                x: (parent.width - 62px) / 2 + k * 26px;
+                y: (parent.height - 10px) / 2 - 24px + 5px * sin((animation-tick() / 1.1s * 360deg) - k * 70deg);
+                background: Theme.accent.with-alpha(0.55 + 0.4 * sin((animation-tick() / 1.1s * 360deg) - k * 70deg));
+            }
+        }
         if App.lines.length == 0 && App.plain == "": Text {
             x: 24px;
+            y: App.lyrics-searching ? parent.height / 2 + 8px : 0px;
+            height: App.lyrics-searching ? 30px : parent.height;
             width: parent.width - 48px;
             text: App.lyrics-status;
             color: Theme.dim;
