@@ -62,7 +62,8 @@ pub fn best(answer: &serde_json::Value) -> Option<(String, String)> {
         if r.get("score").and_then(serde_json::Value::as_f64).unwrap_or(0.0) < 0.6 {
             continue;
         }
-        for rec in r.get("recordings")?.as_array()? {
+        let Some(recordings) = r.get("recordings").and_then(serde_json::Value::as_array) else { continue };
+        for rec in recordings {
             let title = rec.get("title").and_then(serde_json::Value::as_str).unwrap_or("").trim();
             let artist = rec
                 .get("artists")
@@ -186,5 +187,8 @@ mod tests {
         assert_eq!(best(&serde_json::json!({"results": [{"score": 0.3, "recordings": [{"title": "x", "artists": [{"name": "y"}]}]}]})), None);
         assert_eq!(best(&serde_json::json!({"status": "error"})), None);
         assert_eq!(best(&serde_json::json!({"results": [{"score": 0.9}]})), None);
+        // Un resultado sin grabaciones no debe impedir usar el siguiente.
+        let mixed = serde_json::json!({"results": [{"score": 0.99}, {"score": 0.8, "recordings": [{"title": "Random", "artists": [{"name": "Silentroom"}]}]}]});
+        assert_eq!(best(&mixed), Some(("Random".into(), "Silentroom".into())));
     }
 }
