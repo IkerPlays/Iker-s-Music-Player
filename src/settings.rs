@@ -57,6 +57,14 @@ impl Settings {
     }
 }
 
+/// Lista de canciones hecha por la persona; guarda la clave de cada canción, no su ruta.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playlist {
+    pub name: String,
+    pub keys: Vec<String>,
+}
+
 /// Lo que se recupera al volver a abrir la app.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +72,7 @@ pub struct Session {
     pub queue: Queue,
     pub position: f64,
     pub favorites: Vec<String>,
+    pub playlists: Vec<Playlist>,
 }
 
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {

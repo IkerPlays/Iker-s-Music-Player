@@ -124,7 +124,26 @@ impl App {
 
         let mut groups = Vec::new();
         self.shown.clear();
-        if (view == 2 || view == 3) && self.group.is_empty() {
+        if view == 5 && self.group.is_empty() {
+            groups = self
+                .session
+                .playlists
+                .iter()
+                .map(|p| ui::GroupRow { name: p.name.as_str().into(), detail: format!("{} canciones", p.keys.len()).into() })
+                .collect();
+        } else if view == 5 {
+            // Una playlist: sus canciones, en el orden en que se añadieron.
+            let by_key: HashMap<String, usize> = self.tracks.iter().enumerate().map(|(i, t)| (t.key(), i)).collect();
+            if let Some(list) = self.session.playlists.iter().find(|p| p.name == self.group) {
+                for key in &list.keys {
+                    if let Some(&i) = by_key.get(key) {
+                        if matches(&self.tracks[i]) {
+                            self.shown.push(i);
+                        }
+                    }
+                }
+            }
+        } else if (view == 2 || view == 3) && self.group.is_empty() {
             let mut counts: BTreeMap<String, usize> = BTreeMap::new();
             for t in self.tracks.iter().filter(|t| matches(t)) {
                 *counts.entry(group_of(t)).or_default() += 1;
@@ -150,11 +169,12 @@ impl App {
             }
         }
 
-        let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Ajustes"][view.clamp(0, 5) as usize];
+        let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Playlists", "Ajustes"][view.clamp(0, 6) as usize];
         g.set_heading(if self.group.is_empty() { title.into() } else { self.group.as_str().into() });
         g.set_group(self.group.as_str().into());
         g.set_count(match view {
-            5 => "".into(),
+            6 => "".into(),
+            5 if !groups.is_empty() => format!("{} playlists", groups.len()).into(),
             _ if !groups.is_empty() => format!("{} en total", groups.len()).into(),
             _ => format!("{} canciones", self.shown.len()).into(),
         });
@@ -190,6 +210,42 @@ impl App {
             .collect();
         w.global::<ui::App>().set_queue(rows(list));
         self.queue_dirty = false;
+    }
+
+    /// Avisa a la interfaz de los nombres de playlist y guarda.
+    fn playlists_changed(&mut self) {
+        if let Some(w) = self.window.upgrade() {
+            let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
+            w.global::<ui::App>().set_playlist_names(ModelRc::new(VecModel::from(names)));
+        }
+        self.save_session();
+        self.refresh_list();
+    }
+
+    /// Crea una playlist (nombre único) y devuelve su posición.
+    fn create_playlist(&mut self, name: &str) -> Option<usize> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(i) = self.session.playlists.iter().position(|p| p.name.eq_ignore_ascii_case(name)) {
+            return Some(i);
+        }
+        self.session.playlists.push(settings::Playlist { name: name.chars().take(60).collect(), keys: Vec::new() });
+        Some(self.session.playlists.len() - 1)
+    }
+
+    fn add_to_playlist(&mut self, id: &str, index: usize) {
+        let Some(key) = self.track(id).map(Track::key) else { return };
+        let Some(list) = self.session.playlists.get_mut(index) else { return };
+        let name = list.name.clone();
+        if list.keys.contains(&key) {
+            self.toast(&format!("Ya estaba en «{name}»"));
+        } else {
+            list.keys.push(key);
+            self.toast(&format!("Añadida a «{name}»"));
+        }
+        self.playlists_changed();
     }
 
     fn scan(&mut self) {
@@ -469,6 +525,8 @@ impl App {
         g.set_netease(s.netease);
         g.set_lyrica_url(s.lyrica_url.as_str().into());
         g.set_acoustid_key(s.acoustid_key.as_str().into());
+        let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
+        g.set_playlist_names(ModelRc::new(VecModel::from(names)));
         g.set_karaoke(s.karaoke);
         g.set_gpu(s.gpu);
         g.set_animations(s.animations);
@@ -821,6 +879,41 @@ impl Controller {
                 w.global::<ui::App>().set_view(view);
             }
             a.refresh_list();
+        });
+        on!(on_create_playlist, |a, name: SharedString| {
+            if a.create_playlist(&name).is_some() {
+                a.playlists_changed();
+            }
+        });
+        on!(on_delete_playlist, |a| {
+            let group = a.group.clone();
+            a.session.playlists.retain(|p| p.name != group);
+            a.group.clear();
+            a.playlists_changed();
+        });
+        on!(on_playlist_remove, |a, row: i32| {
+            let Some(key) = a.shown.get(row as usize).map(|&i| a.tracks[i].key()) else { return };
+            let group = a.group.clone();
+            if let Some(list) = a.session.playlists.iter_mut().find(|p| p.name == group) {
+                if let Some(pos) = list.keys.iter().position(|k| *k == key) {
+                    list.keys.remove(pos);
+                }
+            }
+            a.playlists_changed();
+        });
+        on!(on_add_to_playlist, |a, id: SharedString, index: i32| {
+            a.add_to_playlist(&id, index.max(0) as usize);
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_picker_id("".into());
+            }
+        });
+        on!(on_create_and_add, |a, id: SharedString, name: SharedString| {
+            if let Some(i) = a.create_playlist(&name) {
+                a.add_to_playlist(&id, i);
+                if let Some(w) = a.window.upgrade() {
+                    w.global::<ui::App>().set_picker_id("".into());
+                }
+            }
         });
         on!(on_search, |a, text: SharedString| {
             a.query = text.to_string();

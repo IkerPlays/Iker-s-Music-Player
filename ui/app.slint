@@ -1,4 +1,4 @@
-import { LineEdit } from "std-widgets.slint";
+import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, Chip } from "widgets.slint";
 import { App, TrackRow, GroupRow } from "state.slint";
@@ -69,7 +69,8 @@ component Nav inherits Rectangle {
         NavItem { side: true; index: 2; icon: Icons.disc; label: "Álbumes"; }
         NavItem { side: true; index: 3; icon: Icons.person; label: "Artistas"; }
         NavItem { side: true; index: 4; icon: Icons.usb; label: "USB"; }
-        NavItem { side: true; index: 5; icon: Icons.gear; label: "Ajustes"; }
+        NavItem { side: true; index: 5; icon: Icons.playlist; label: "Playlists"; }
+        NavItem { side: true; index: 6; icon: Icons.gear; label: "Ajustes"; }
     }
     if !root.side: HorizontalLayout {
         NavItem { index: 0; icon: Icons.note; label: "Canciones"; }
@@ -77,7 +78,8 @@ component Nav inherits Rectangle {
         NavItem { index: 2; icon: Icons.disc; label: "Álbumes"; }
         NavItem { index: 3; icon: Icons.person; label: "Artistas"; }
         NavItem { index: 4; icon: Icons.usb; label: "USB"; }
-        NavItem { index: 5; icon: Icons.gear; label: "Ajustes"; }
+        NavItem { index: 5; icon: Icons.playlist; label: "Playlists"; }
+        NavItem { index: 6; icon: Icons.gear; label: "Ajustes"; }
     }
 }
 
@@ -184,9 +186,21 @@ export component AppWindow inherits Window {
                     Text { text: App.heading; color: Theme.text; font-size: 24px; font-weight: 900; overflow: elide; }
                     Text { text: App.scanning ? "Buscando música…" : App.count; color: Theme.dim; font-size: 12px; }
                 }
-                if App.view < 5 && App.tracks.length > 0: VerticalLayout { alignment: center; IconButton { icon: Icons.shuffle; solid: true; tint: white; clicked => { App.shuffle-all(); } } }
+                if App.view == 5 && App.group != "": VerticalLayout { alignment: center; Chip { text: "Borrar"; clicked => { App.delete-playlist(); } } }
+                if App.view < 6 && App.tracks.length > 0: VerticalLayout { alignment: center; IconButton { icon: Icons.shuffle; solid: true; tint: white; clicked => { App.shuffle-all(); } } }
             }
-            if App.view < 5: HorizontalLayout {
+            if App.view == 5 && App.group == "": HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                newname := LineEdit {
+                    placeholder-text: "Nombre de la nueva playlist";
+                    accepted(t) => { App.create-playlist(t); self.text = ""; }
+                }
+                VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-playlist(newname.text); newname.text = ""; } } }
+            }
+            if App.view < 6 && !(App.view == 5 && App.group == ""): HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
                 padding-bottom: 6px;
@@ -199,16 +213,16 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 vertical-stretch: 1;
-                if App.view < 5 && App.groups.length == 0: TrackList { }
-                if App.view < 5 && App.groups.length > 0: GroupList { }
-                if App.view < 5 && App.groups.length == 0 && App.tracks.length == 0 && !App.scanning: VerticalLayout {
+                if App.view < 6 && App.groups.length == 0: TrackList { }
+                if App.view < 6 && App.groups.length > 0: GroupList { }
+                if App.view < 6 && App.groups.length == 0 && App.tracks.length == 0 && !App.scanning: VerticalLayout {
                     alignment: center;
                     spacing: 12px;
                     padding: 24px;
-                    Text { text: App.view == 4 ? "Conecta una memoria USB" : "Aquí no hay música todavía"; color: Theme.dim; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
+                    Text { text: App.view == 4 ? "Conecta una memoria USB" : App.view == 5 ? (App.group == "" ? "Aún no tienes playlists. Escribe un nombre arriba y pulsa Crear." : "Esta playlist está vacía. Añade canciones desde el menú ⋮ de cada una.") : "Aquí no hay música todavía"; color: Theme.dim; font-size: 15px; horizontal-alignment: center; wrap: word-wrap; }
                     if App.view == 0: HorizontalLayout { alignment: center; Chip { text: "Añadir carpeta"; active: true; clicked => { App.add-folder(); } } }
                 }
-                if App.view == 5: SettingsView { }
+                if App.view == 6: SettingsView { }
             }
             if App.has-track: MiniPlayer { }
             if !root.side: Nav { height: 60px; }
@@ -225,6 +239,50 @@ export component AppWindow inherits Window {
         y: root.top + (1 - self.shown) * root.height;
         visible: self.shown > 0.001;
         NowPlaying { }
+    }
+
+    // Selector de playlist al pulsar «añadir a playlist» en una canción.
+    if App.picker-id != "": Rectangle {
+        background: #000000b0;
+        TouchArea { clicked => { App.picker-id = ""; } }
+        Rectangle {
+            width: min(parent.width - 32px, 380px);
+            height: min(parent.height - 80px, 120px + 48px * App.playlist-names.length + 64px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.raised;
+            border-radius: 22px;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #000000a0;
+            TouchArea { }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Text { text: "Añadir a playlist"; color: Theme.text; font-size: 17px; font-weight: 800; }
+                ListView {
+                    vertical-stretch: 1;
+                    for name[i] in App.playlist-names: Rectangle {
+                        height: 46px;
+                        Rectangle { border-radius: 12px; background: pick.has-hover ? #ffffff14 : #ffffff00; animate background { duration: Theme.fast; } }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Icon { commands: Icons.playlist; tint: Theme.accent; width: 20px; height: 20px; } }
+                            Text { text: name; color: Theme.text; font-size: 15px; vertical-alignment: center; overflow: elide; }
+                        }
+                        pick := TouchArea { clicked => { App.add-to-playlist(App.picker-id, i); } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    fresh := LineEdit {
+                        placeholder-text: "Nueva playlist";
+                        accepted(t) => { App.create-and-add(App.picker-id, t); self.text = ""; }
+                    }
+                    VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-and-add(App.picker-id, fresh.text); fresh.text = ""; } } }
+                }
+            }
+        }
     }
 
     if App.update-state > 0: Rectangle {

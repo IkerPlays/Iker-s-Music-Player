@@ -34,6 +34,15 @@ export global App {
     callback play-next(string);
     callback enqueue(string);
 
+    in property <[string]> playlist-names;
+    // Canción que se está añadiendo a una playlist (vacío = selector cerrado).
+    in-out property <string> picker-id;
+    callback create-playlist(string);
+    callback delete-playlist();
+    callback playlist-remove(int);
+    callback add-to-playlist(string, int);
+    callback create-and-add(string, string);
+
     in property <bool> has-track;
     in property <string> title;
     in property <string> artist;

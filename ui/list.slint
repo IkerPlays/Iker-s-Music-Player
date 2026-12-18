@@ -69,6 +69,10 @@ export component Row inherits Rectangle {
             alignment: center;
             IconButton { icon: Icons.note; size: 40px; clicked => { App.enqueue(root.track.id); root.menu = false; } }
         }
+        if root.menu: VerticalLayout {
+            alignment: center;
+            IconButton { icon: Icons.playlist; size: 40px; clicked => { App.picker-id = root.track.id; root.menu = false; } }
+        }
         VerticalLayout {
             alignment: center;
             IconButton {
@@ -89,6 +93,8 @@ export component Row inherits Rectangle {
 export component TrackList inherits ListView {
     for track[i] in App.tracks: Row {
         track: track;
+        removable: App.view == 5 && App.group != "";
+        remove => { App.playlist-remove(i); }
         clicked => { App.play-at(i); }
     }
 }
