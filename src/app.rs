@@ -184,7 +184,7 @@ impl App {
         let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Playlists", "Ajustes"][view.clamp(0, 6) as usize];
         g.set_heading(if self.group.is_empty() { title.into() } else { self.group.as_str().into() });
         g.set_group(self.group.as_str().into());
-        g.set_sort_label(["Orden: original", "Orden: título", "Orden: artista", "Orden: recientes"][self.settings.sort_mode.min(3) as usize].into());
+        g.set_sort_label(["Original", "Por título", "Por artista", "Recientes"][self.settings.sort_mode.min(3) as usize].into());
         g.set_count(match view {
             6 => "".into(),
             5 if !groups.is_empty() => count(groups.len(), "playlist", "playlists").into(),
