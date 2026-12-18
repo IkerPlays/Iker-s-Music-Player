@@ -399,6 +399,23 @@ pub fn search(req: &Request) -> Outcome {
         }
     }
 
+    // NetEase suele conocer al artista aunque LRCLIB no lo encuentre por el título: con ese dato se
+    // vuelve a preguntar a LRCLIB, que tiene letras sincronizadas de más versiones (y de su duración).
+    {
+        let seeds: Vec<Query> = s
+            .found
+            .iter()
+            .filter(|v| v.source == "NetEase" && !v.artist.is_empty())
+            .take(2)
+            .map(|v| Query { title: v.title.clone(), artist: v.artist.clone() })
+            .collect();
+        if !seeds.is_empty() {
+            let mut all = queries.clone();
+            all.extend(seeds.clone());
+            s.lrclib(&all, duration, &seeds);
+        }
+    }
+
     if !s.good() && req.lyrica_url.starts_with("http") {
         for q in queries.iter().filter(|q| !q.artist.is_empty()).take(2) {
             if let Ok(found) = providers::lyrica(&req.lyrica_url, &q.title, &q.artist) {
