@@ -6,6 +6,7 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 - Letras sincronizadas que se buscan solas (LRCLIB, iTunes, NetEase y, opcionalmente, tu servidor [Lyrica](https://github.com/Wilooper/Lyrica)). Entienden nombres de descargas de YouTube (ID `[xxxx]`, sello, película, `_` como separador), versiones recortadas y títulos genéricos (decide la duración y, si hay varias canciones con el mismo título, el audio).
 - Reconocimiento por el sonido con [AcoustID](https://acoustid.org): viene activado con la clave de la app; si el nombre del archivo no da con la canción, se identifica por su huella de audio y se busca con el nombre verdadero. Puedes poner tu propia clave en Ajustes.
 - Sigue sonando en segundo plano.
+- Carátulas: si la canción no trae la suya, se busca en Internet (iTunes) y se guarda; se puede desactivar en Ajustes.
 - Ecualizador, temporizador, favoritas, cola, playlists (crear, renombrar, borrar) y orden de las listas (original, título, artista, recientes).
 - La biblioteca se recuerda entre sesiones: abre al instante y solo relee los archivos que cambian.
 - Actualizaciones: canal estable automático y devbuilds opcionales.
