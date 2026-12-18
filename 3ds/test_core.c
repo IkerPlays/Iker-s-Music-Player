@@ -43,6 +43,10 @@ int main(void)
 
     assert(text_similarity("Despaci", "Despacito") > 0.8f);
     assert(text_similarity("Corazón partío", "corazon partio") > 0.99f);
+    n = text_queries("", "", "y2mate.com - Kendrick Lamar - HUMBLE._v8.mp3", q);
+    assert(has(q, n, "HUMBLE", "Kendrick Lamar") || has(q, n, "HUMBLE.", "Kendrick Lamar"));
+    n = text_queries("", "", "Juice WRLD - Lucid Dreams (Dir. by @_ColeBennett_).mp3", q);
+    assert(has(q, n, "Lucid Dreams", "Juice WRLD"));
     n = text_queries("", "", "y2mate.com - Quevedo - BZRP Session 52 (letra) acortada.mp3", q);
     assert(has(q, n, "Bzrp Music Sessions, Vol. 52", "Quevedo"));
     assert(text_score(&q[0], "Quevedo: Bzrp Music Sessions, Vol. 52", "Bizarrap, Quevedo", 95, 200) >= SCORE_ACCEPT);

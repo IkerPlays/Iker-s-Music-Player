@@ -247,7 +247,8 @@ float text_similarity(const char *a, const char *b)
 static const char *const NOISE[] = {
     "official", "oficial", "video", "audio", "lyric", "lyrics", "letra", "visualizer", "hd", "4k",
     "remaster", "remastered", "feat", "ft", "kbps", "sped", "slowed", "reverb", "nightcore", "8d",
-    "edit", "acortada", "recortada", "cortada", "version", "full", "short", "con", "prod", NULL };
+    "edit", "acortada", "recortada", "cortada", "version", "full", "short", "con", "prod",
+    "dir", "directed", "produced", "visualiser", "animated", "teaser", "premiere", "exclusive", NULL };
 
 static bool is_noise(const char *chunk)
 {
@@ -400,6 +401,15 @@ static void clean_name(const char *in, char *out, size_t size)
     char *dot = strrchr(out, '.');
     if (dot && strlen(dot) <= 5 && !strchr(dot, ' ')) *dot = 0;
     strip_video_ids(out);
+    /* Algunas webs de descarga repiten el archivo como "Título_v8". */
+    {
+        size_t n = strlen(out);
+        if (n > 3 && out[n - 1] >= '0' && out[n - 1] <= '9') {
+            size_t k = n - 1;
+            if (k > 0 && out[k - 1] >= '0' && out[k - 1] <= '9') k--;
+            if (k >= 2 && out[k - 1] == 'v' && out[k - 2] == '_') out[k - 2] = 0;
+        }
+    }
     /* En los títulos de YouTube "|" se guarda como "_": separa partes, no es un espacio. */
     for (char *p = out; *p; p++)
         if (!strncmp(p, " _ ", 3)) p[1] = '|';

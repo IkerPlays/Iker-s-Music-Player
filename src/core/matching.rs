@@ -59,6 +59,7 @@ const NOISE: &[&str] = &[
     "con", "with", "explicit", "clean", "kbps", "download", "descarga", "sped", "slowed",
     "reverb", "nightcore", "8d", "short", "shorts", "edit", "cut", "acortada", "recortada",
     "cortada", "version", "full", "completa", "tiktok", "sub", "subtitulado", "color", "coded",
+    "dir", "directed", "produced", "visualiser", "animated", "teaser", "premiere", "exclusive", "60fps",
 ];
 
 /// Sufijos sueltos (sin paréntesis) que se pueden recortar del final.
@@ -209,6 +210,12 @@ fn clean_filename(name: &str) -> String {
         }
     }
     s = strip_video_ids(&s);
+    // Las descargas de algunas webs repiten el archivo como "Título_v8".
+    if let Some((head, tail)) = s.rsplit_once("_v") {
+        if (1..=2).contains(&tail.len()) && tail.chars().all(|c| c.is_ascii_digit()) {
+            s = head.to_string();
+        }
+    }
     // En los títulos de YouTube "|" se guarda como "_": separa partes, no es un espacio.
     s = s.replace(" _ ", " | ").replace('_', " ").replace(['–', '—'], "-");
     // "01. ", "01 - ", "1-02 "
@@ -459,6 +466,14 @@ mod tests {
         assert!(has(&q, "Despacito", "Luis Fonsi"), "{q:?}");
         let q = queries("", "<unknown>", "y2mate.com_Quevedo_-_Columbia_letra_acortada.mp3");
         assert!(has(&q, "Columbia", "Quevedo"), "{q:?}");
+    }
+
+    #[test]
+    fn drops_credits_and_download_suffixes() {
+        let q = queries("", "", "Juice WRLD - Lucid Dreams (Dir. by @_ColeBennett_).mp3");
+        assert_eq!(q[0], Query { title: "Lucid Dreams".into(), artist: "Juice WRLD".into() }, "{q:?}");
+        let q = queries("", "", "y2mate.com - Kendrick Lamar - HUMBLE._v8.mp3");
+        assert_eq!(q[0], Query { title: "HUMBLE".into(), artist: "Kendrick Lamar".into() }, "{q:?}");
     }
 
     #[test]
