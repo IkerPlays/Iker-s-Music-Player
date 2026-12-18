@@ -1,4 +1,4 @@
-Devbuild 1.1.1-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.1.1-dev.7 (prueba, no se instala sola salvo que actives las devbuilds).
 
 - Arreglado: el aviso de actualización se salía de la pantalla cuando las notas eran largas y no se veían los botones. Ahora las notas tienen su propia zona con scroll.
 - Reconocimiento por el sonido (AcoustID) activado para todos con la clave de la app. Si el nombre del archivo no da con la canción, se identifica por su huella de audio. Puedes poner tu propia clave en Ajustes.
@@ -14,3 +14,4 @@ Devbuild 1.1.1-dev.6 (prueba, no se instala sola salvo que actives las devbuilds
 - Orden de las listas con etiquetas más cortas (Original, Por título, Por artista, Recientes).
 - Reconocimiento por el sonido: corregido que un resultado de AcoustID sin datos impedía usar el siguiente. La huella del audio coincide con la de referencia de Chromaprint (error de bits 0,7 %).
 - Si la app falla, el motivo queda apuntado en errores.log (carpeta de datos de la app) para poder revisarlo.
+- Animación: al cambiar de sección (Canciones, Favoritas, Playlists…) o abrir un álbum/artista, el contenido entra con un fundido suave (se respeta el ajuste «Animaciones»).
