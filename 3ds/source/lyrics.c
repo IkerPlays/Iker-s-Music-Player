@@ -119,6 +119,33 @@ static bool identify(const Job *job, const Query *q, Query *found)
     return top >= SCORE_ACCEPT;
 }
 
+/* Títulos sueltos y genéricos ("Random"): de las canciones con ese nombre en Deezer, solo las que
+ * duran lo mismo que el archivo (±6 s) dan el artista probable. */
+static void by_duration(const Job *job, const Query *q, Best *best)
+{
+    char term[200], a[600], url[700];
+    snprintf(term, sizeof(term), "track:\"%s\"", q->title);
+    net_escape(term, a, sizeof(a));
+    snprintf(url, sizeof(url), "https://api.deezer.com/search?limit=50&q=%s", a);
+    cJSON *json = get_json(url);
+    Query likely[3];
+    int n = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(json, "data")) {
+        const char *who = str(cJSON_GetObjectItemCaseSensitive(item, "artist"), "name");
+        if (!*who || n == 3 || fabs(num(item, "duration") - job->duration) > 6.0) continue;
+        if (text_similarity(q->title, str(item, "title")) < 0.92f) continue;
+        bool seen = false;
+        for (int i = 0; i < n; i++) seen |= text_similarity(likely[i].artist, who) > 0.9f;
+        if (seen) continue;
+        snprintf(likely[n].title, sizeof(likely[n].title), "%s", str(item, "title"));
+        snprintf(likely[n].artist, sizeof(likely[n].artist), "%s", who);
+        n++;
+    }
+    cJSON_Delete(json);
+    for (int i = 0; i < n && best->score < 1.04f; i++) lrclib(job, &likely[i], false, best);
+}
+
 static void netease(const Job *job, const Query *q, Best *best)
 {
     char term[240], a[700], url[900];
@@ -267,6 +294,18 @@ static void search(const Job *job)
     if (best.score < 1.0f && count && !superseded(job) && identify(job, &q[0], &real)) {
         reached = true;
         lrclib(job, &real, false, &best);
+    }
+    if (best.score < 1.04f && job->duration > 0 && !superseded(job)) {
+        for (int i = 0; i < count; i++) {
+            char n[160];
+            text_normalize(q[i].title, n, sizeof(n));
+            int words = 1;
+            for (char *p = n; *p; p++) words += *p == ' ';
+            if (!*q[i].artist && words <= 3) {
+                by_duration(job, &q[i], &best);
+                break;
+            }
+        }
     }
     if (best.score < 1.0f && count && !superseded(job)) netease(job, &q[0], &best);
     if (superseded(job)) goto done;
