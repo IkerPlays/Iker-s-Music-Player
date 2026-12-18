@@ -401,11 +401,21 @@ impl App {
                 lyrics::Outcome::Found(l) => l.versions.first().is_none_or(|v| v.score < 0.8) || l.ambiguous(),
                 lyrics::Outcome::Offline => false,
             };
-            if weak && manual.is_none() && !acoustid.is_empty() {
+            // Sin artista en el archivo y con una letra de un artista que no aparece en su nombre, no hay
+            // forma de saber si es la canción correcta: una sola consulta de huella lo confirma.
+            let unverified = t.artist.trim().is_empty()
+                && match &outcome {
+                    lyrics::Outcome::Found(l) => l.versions.first().is_some_and(|v| {
+                        let (name, artist) = (matching::normalize(&t.filename), matching::normalize(&v.artist));
+                        !artist.is_empty() && !artist.split_whitespace().any(|w| w.chars().count() >= 3 && name.contains(w))
+                    }),
+                    _ => false,
+                };
+            if (weak || unverified) && manual.is_none() && !acoustid.is_empty() {
                 let ext = t.filename.rsplit_once('.').map(|x| x.1).unwrap_or("").to_string();
                 let heard = Platform::open(&t.id)
                     .and_then(|f| lyrics::fingerprint::print(f, &ext))
-                    .and_then(|p| lyrics::fingerprint::lookup(&acoustid, &p).ok().flatten());
+                    .and_then(|p| lyrics::fingerprint::lookup(&acoustid, &p, weak).ok().flatten());
                 if let Some((title, artist)) = heard {
                     if let lyrics::Outcome::Found(l) = run_as(Some(format!("{artist} - {title}"))) {
                         outcome = lyrics::Outcome::Found(l);

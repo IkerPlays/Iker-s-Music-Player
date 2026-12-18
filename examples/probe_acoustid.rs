@@ -28,7 +28,7 @@ fn main() {
     std::fs::File::create(&path).unwrap().write_all(&v).unwrap();
     let p = print(std::fs::File::open(&path).unwrap(), "wav").expect("huella");
     let t = std::time::Instant::now();
-    let r = lookup(DEFAULT_KEY, &p);
+    let r = lookup(DEFAULT_KEY, &p, true);
     let what = match r {
         Ok(None) => "clave aceptada, sin coincidencia (esperado con un tono)".to_string(),
         Ok(Some((t, a))) => format!("coincidencia inesperada: {a} - {t}"),

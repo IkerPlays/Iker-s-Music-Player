@@ -97,8 +97,10 @@ fn ask(client: &str, print: &Print, duration: u32) -> Result<Option<(String, Str
 
 /// Pregunta a AcoustID; si el archivo está recortado, va probando duraciones mayores (3 consultas por
 /// segundo como mucho, que es lo que permite el servicio).
-pub fn lookup(client: &str, print: &Print) -> Result<Option<(String, String)>, ureq::Error> {
-    for (n, d) in durations(print.duration).into_iter().enumerate() {
+pub fn lookup(client: &str, print: &Print, sweep: bool) -> Result<Option<(String, String)>, ureq::Error> {
+    let all = durations(print.duration);
+    let tries = if sweep { all.len() } else { 1 };
+    for (n, d) in all.into_iter().take(tries).enumerate() {
         if n > 0 {
             std::thread::sleep(std::time::Duration::from_millis(350));
         }
