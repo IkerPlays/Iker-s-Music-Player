@@ -323,6 +323,46 @@ pub fn search(req: &Request) -> Outcome {
         }
     }
 
+    if !s.good() && duration > 0.0 {
+        // Títulos sueltos y genéricos ("Random"): entre todas las canciones que se llaman así,
+        // las que duran lo mismo que el archivo dan los artistas probables.
+        let titles: Vec<&Query> = queries
+            .iter()
+            .filter(|q| q.artist.is_empty() && matching::normalize(&q.title).split(' ').count() <= 3)
+            .take(2)
+            .collect();
+        let mut likely: Vec<(f64, Query)> = Vec::new();
+        for q in titles {
+            for index in [0, 100] {
+                let Ok(list) = providers::deezer(&q.title, index) else { break };
+                s.answered = true;
+                let full = list.len() >= 100;
+                for o in list {
+                    let gap = (o.duration - duration).abs();
+                    let one = Query { title: o.title.clone(), artist: o.artist.clone() };
+                    if gap <= 6.0
+                        && matching::similarity(&q.title, &o.title) >= 0.92
+                        && !likely.iter().any(|(_, x)| matching::similarity(&x.artist, &one.artist) > 0.9)
+                    {
+                        likely.push((gap, one));
+                    }
+                }
+                if !full {
+                    break;
+                }
+            }
+        }
+        likely.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let likely: Vec<Query> = likely.into_iter().map(|x| x.1).take(6).collect();
+        if !likely.is_empty() {
+            let mut all = queries.clone();
+            all.extend(likely.clone());
+            for batch in likely.chunks(3) {
+                s.lrclib(&all, duration, batch);
+            }
+        }
+    }
+
     if !s.good() && req.allow_netease {
         for q in queries.iter().take(2) {
             let text = format!("{} {}", q.title, q.artist);

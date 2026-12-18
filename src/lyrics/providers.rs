@@ -118,6 +118,42 @@ pub fn itunes(term: &str) -> Result<Vec<Original>, ureq::Error> {
         .collect())
 }
 
+/// Catálogo de Deezer (API pública, sin clave): sirve para encontrar, entre las muchas canciones
+/// con el mismo título, las que duran lo mismo que nuestro archivo.
+pub fn deezer(title: &str, index: usize) -> Result<Vec<Original>, ureq::Error> {
+    let q = format!("track:\"{}\"", title.replace('"', ""));
+    let page: serde_json::Value = get_json(
+        "https://api.deezer.com/search",
+        &[("q", q.as_str()), ("limit", "100"), ("index", index.to_string().as_str())],
+        None,
+    )?;
+    Ok(parse_deezer(&page))
+}
+
+fn parse_deezer(page: &serde_json::Value) -> Vec<Original> {
+    #[derive(Deserialize)]
+    struct Artist {
+        #[serde(default, deserialize_with = "nullable")]
+        name: String,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        #[serde(default, deserialize_with = "nullable")]
+        title: String,
+        #[serde(default, deserialize_with = "nullable")]
+        duration: f64,
+        artist: Option<Artist>,
+    }
+    let data = page.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+    rows::<Item>(data)
+        .into_iter()
+        .filter_map(|i| {
+            let artist = i.artist?.name;
+            (!i.title.is_empty() && !artist.is_empty()).then_some(Original { title: i.title, artist, duration: i.duration })
+        })
+        .collect()
+}
+
 pub struct NetEaseSong {
     pub id: u64,
     pub title: String,
@@ -268,5 +304,20 @@ mod tests {
         let artists: Vec<Artist> = rows(vec![json!({"name": null}), json!({"name": "A"}), json!(3)]);
         assert_eq!(artists.len(), 2);
         assert_eq!(artists[1].name, "A");
+    }
+
+    #[test]
+    fn deezer_rows_tolerate_missing_and_null_fields() {
+        let page = serde_json::json!({"data": [
+            {"title": "Random", "duration": 203, "artist": {"name": "Silentroom"}},
+            {"title": null, "duration": 100, "artist": {"name": "X"}},
+            {"title": "Sin artista", "duration": 100},
+            {"title": "Duración rara", "duration": null, "artist": {"name": null}},
+            "basura"
+        ]});
+        let got = parse_deezer(&page);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].title.as_str(), got[0].artist.as_str(), got[0].duration), ("Random", "Silentroom", 203.0));
+        assert!(parse_deezer(&serde_json::json!({"error": "x"})).is_empty());
     }
 }
