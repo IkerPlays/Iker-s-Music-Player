@@ -77,14 +77,39 @@ pub fn best(answer: &serde_json::Value) -> Option<(String, String)> {
     None
 }
 
-pub fn lookup(client: &str, print: &Print) -> Result<Option<(String, String)>, ureq::Error> {
-    let duration = print.duration.to_string();
+/// Duraciones que se prueban en AcoustID: la del archivo y, si no hay respuesta, otras más largas.
+/// AcoustID solo compara con grabaciones de duración parecida (unos ±7 s) y un archivo recortado
+/// (un nivel de Geometry Dash, un trozo de vídeo…) dura menos que la canción original.
+pub fn durations(file: u32) -> Vec<u32> {
+    let file = file.max(10);
+    (0..=22).map(|k| file + k * 12).collect()
+}
+
+fn ask(client: &str, print: &Print, duration: u32) -> Result<Option<(String, String)>, ureq::Error> {
+    let duration = duration.to_string();
     let answer: serde_json::Value = get_json(
         "https://api.acoustid.org/v2/lookup",
         &[("client", client), ("duration", &duration), ("fingerprint", &print.text), ("meta", "recordings"), ("format", "json")],
         None,
     )?;
     Ok(best(&answer))
+}
+
+/// Pregunta a AcoustID; si el archivo está recortado, va probando duraciones mayores (3 consultas por
+/// segundo como mucho, que es lo que permite el servicio).
+pub fn lookup(client: &str, print: &Print) -> Result<Option<(String, String)>, ureq::Error> {
+    for (n, d) in durations(print.duration).into_iter().enumerate() {
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+        match ask(client, print, d) {
+            Ok(Some(found)) => return Ok(Some(found)),
+            Ok(None) => {}
+            Err(e) if n == 0 => return Err(e),
+            Err(_) => break,
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -122,6 +147,15 @@ mod tests {
         let p = std::env::temp_dir().join(format!("ikm-fp-{name}-{}.wav", std::process::id()));
         std::fs::File::create(&p).unwrap().write_all(bytes).unwrap();
         p
+    }
+
+    #[test]
+    fn durations_grow_from_the_file_length() {
+        let d = durations(140);
+        assert_eq!(d[0], 140);
+        assert!(d.windows(2).all(|w| w[1] - w[0] == 12));
+        assert!(d.last().is_some_and(|&x| x >= 140 + 240));
+        assert_eq!(durations(0)[0], 10);
     }
 
     #[test]
