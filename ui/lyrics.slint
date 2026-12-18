@@ -122,6 +122,7 @@ export component LyricsView inherits VerticalLayout {
             placeholder-text: "Artista - Título";
             accepted(t) => { App.find-lyrics(t); root.searching = false; }
         }
+        Chip { text: "Reconocer por el sonido"; clicked => { App.recognize(); root.searching = false; } }
         for name[i] in App.versions: Chip {
             text: name;
             active: i == App.version-index;

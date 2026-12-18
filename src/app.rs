@@ -332,10 +332,11 @@ impl App {
             let art = Platform::open(&id).and_then(|f| library::read_extras(f).cover).and_then(|b| art::make(&b));
             let _ = tx.send(Msg::Art(id, art));
         });
-        self.find_lyrics(&t, None);
+        self.find_lyrics(&t, None, false);
     }
 
-    fn find_lyrics(&mut self, t: &Track, manual: Option<String>) {
+    /// `hear`: reconocer la canción por su sonido antes que nada (botón «Reconocer»).
+    fn find_lyrics(&mut self, t: &Track, manual: Option<String>, hear: bool) {
         let Some(w) = self.window.upgrade() else { return };
         let g = w.global::<ui::App>();
         g.set_lyrics_status("Buscando la letra…".into());
@@ -352,7 +353,7 @@ impl App {
             let send = |l: Option<Lyrics>, status: &'static str| {
                 let _ = tx.send(Msg::Lyrics(t.id.clone(), Box::new(l), status));
             };
-            if manual.is_none() {
+            if manual.is_none() && !hear {
                 if let Some(saved) = cache.load(&key) {
                     let empty = saved.versions.is_empty();
                     send((!empty).then_some(saved), if empty { "No hay letra para esta canción" } else { "" });
@@ -385,7 +386,7 @@ impl App {
                 })
             };
             let run = || run_as(manual.clone());
-            let mut outcome = run();
+            let mut outcome = if hear { lyrics::Outcome::NotFound } else { run() };
             // Sin conexión (wifi que tarda en volver, por ejemplo): reintenta sola.
             for _ in 0..3 {
                 if !matches!(outcome, lyrics::Outcome::Offline) {
@@ -421,6 +422,10 @@ impl App {
                         outcome = lyrics::Outcome::Found(l);
                     }
                 }
+            }
+            if hear && matches!(outcome, lyrics::Outcome::NotFound) {
+                // No se pudo reconocer: al menos, la búsqueda normal por el nombre.
+                outcome = run();
             }
             match outcome {
                 lyrics::Outcome::Found(mut l) => {
@@ -1113,8 +1118,13 @@ impl Controller {
         on!(on_find_lyrics, |a, text: SharedString| {
             if let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() {
                 if !text.trim().is_empty() {
-                    a.find_lyrics(&t, Some(text.trim().to_string()));
+                    a.find_lyrics(&t, Some(text.trim().to_string()), false);
                 }
+            }
+        });
+        on!(on_recognize, |a| {
+            if let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() {
+                a.find_lyrics(&t, None, true);
             }
         });
         on!(on_add_folder, |a| { a.platform.pick_folder(); });
