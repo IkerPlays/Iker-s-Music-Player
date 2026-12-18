@@ -298,7 +298,7 @@ static void tidy(const char *in, char *out, size_t size, bool everything)
     }
     static const char *const TAILS[] = {
         "official video", "official audio", "video oficial", "lyrics", "letra", "sped up",
-        "slowed", "nightcore", "acortada", "recortada", "cortada", "official", "audio", NULL };
+        "slowed", "nightcore", "acortada", "recortada", "cortada", "acortado", "recortado", "cortado", "shortened", "trimmed", "cut", "official", "audio", NULL };
     trim(out);
     for (bool again = true; again;) {
         again = false;

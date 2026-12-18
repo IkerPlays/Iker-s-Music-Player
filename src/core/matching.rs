@@ -66,7 +66,7 @@ const TAILS: &[&str] = &[
     "official music video", "official video", "official audio", "video oficial", "audio oficial",
     "lyric video", "lyrics video", "con letra", "lyrics", "letra", "sped up", "speed up",
     "slowed reverb", "slowed and reverb", "slowed", "nightcore", "8d audio", "bass boosted",
-    "short version", "radio edit", "acortada", "recortada", "cortada", "official", "oficial",
+    "short version", "radio edit", "acortada", "recortada", "cortada", "acortado", "recortado", "cortado", "shortened", "trimmed", "cut", "official", "oficial",
     "audio", "hd", "4k", "128kbps", "320kbps",
 ];
 
@@ -374,6 +374,27 @@ mod tests {
         }
         let wrong = score(&q[0], "Bzrp Music Sessions, Vol. 53", "Bizarrap, Shakira", Length::Cut);
         assert!(wrong < ACCEPT, "{wrong}");
+    }
+
+    #[test]
+    fn common_download_names_give_clean_queries() {
+        let first = |f: &str| {
+            let q = queries("", "", f);
+            format!("{} | {}", q[0].artist, q[0].title)
+        };
+        for (file, want) in [
+            ("Bad Bunny - Monaco (Video Oficial).mp3", "Bad Bunny | Monaco"),
+            ("01 - Shakira - Hips Don't Lie (feat. Wyclef Jean).mp3", "Shakira | Hips Don't Lie"),
+            ("ytmp3_Rauw Alejandro - Todo de Ti (Letra) [Official Audio].mp3", "Rauw Alejandro | Todo de Ti"),
+            ("(Lyrics) Dua Lipa - Levitating.m4a", "Dua Lipa | Levitating"),
+            ("Imagine Dragons - Believer [4K].mp3", "Imagine Dragons | Believer"),
+            ("Karol G, Shakira - TQG (Official Video) acortada.mp3", "Karol G, Shakira | TQG"),
+            ("Queen - Don't Stop Me Now (Remastered 2011).flac", "Queen | Don't Stop Me Now"),
+            ("Coldplay - Yellow cut.mp3", "Coldplay | Yellow"),
+            ("Rosalía - DESPECHÁ (Official Video).mp3", "Rosalía | DESPECHÁ"),
+        ] {
+            assert_eq!(first(file), want, "{file}");
+        }
     }
 
     #[test]

@@ -48,6 +48,9 @@ int main(void)
     assert(text_score(&q[0], "Quevedo: Bzrp Music Sessions, Vol. 52", "Bizarrap, Quevedo", 95, 200) >= SCORE_ACCEPT);
     assert(text_score(&q[0], "Bzrp Music Sessions, Vol. 53", "Bizarrap, Shakira", 95, 210) < SCORE_ACCEPT);
 
+    n = text_queries("", "", "Coldplay - Yellow cut.mp3", q);
+    assert(has(q, n, "Yellow", "Coldplay"));
+
     Query c = { "Columbia", "Quevedo" };
     assert(text_score(&c, "Columbia", "Quevedo", 95, 190) >= SCORE_ACCEPT);
     assert(text_score(&c, "Yellow", "Quevedo", 190, 190) == 0);
