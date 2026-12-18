@@ -74,6 +74,10 @@ fn rows(model: Vec<ui::TrackRow>) -> ModelRc<ui::TrackRow> {
     ModelRc::new(VecModel::from(model))
 }
 
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 fn strings(list: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(list.into_iter().map(SharedString::from).collect::<Vec<_>>()))
 }
@@ -129,7 +133,7 @@ impl App {
                 .session
                 .playlists
                 .iter()
-                .map(|p| ui::GroupRow { name: p.name.as_str().into(), detail: format!("{} canciones", p.keys.len()).into() })
+                .map(|p| ui::GroupRow { name: p.name.as_str().into(), detail: count(p.keys.len(), "canción", "canciones").into() })
                 .collect();
         } else if view == 5 {
             // Una playlist: sus canciones, en el orden en que se añadieron.
@@ -150,7 +154,7 @@ impl App {
             }
             groups = counts
                 .into_iter()
-                .map(|(name, n)| ui::GroupRow { name: name.into(), detail: format!("{n} canciones").into() })
+                .map(|(name, n)| ui::GroupRow { name: name.into(), detail: count(n, "canción", "canciones").into() })
                 .collect();
         } else {
             for (i, t) in self.tracks.iter().enumerate() {
@@ -183,9 +187,9 @@ impl App {
         g.set_sort_label(["Orden: original", "Orden: título", "Orden: artista", "Orden: recientes"][self.settings.sort_mode.min(3) as usize].into());
         g.set_count(match view {
             6 => "".into(),
-            5 if !groups.is_empty() => format!("{} playlists", groups.len()).into(),
+            5 if !groups.is_empty() => count(groups.len(), "playlist", "playlists").into(),
             _ if !groups.is_empty() => format!("{} en total", groups.len()).into(),
-            _ => format!("{} canciones", self.shown.len()).into(),
+            _ => count(self.shown.len(), "canción", "canciones").into(),
         });
         g.set_groups(ModelRc::new(VecModel::from(groups)));
         g.set_tracks(rows(self.shown.iter().map(|&i| self.row(&self.tracks[i])).collect()));
