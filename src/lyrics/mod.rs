@@ -90,6 +90,11 @@ impl Lyrics {
             .collect()
     }
 
+    /// Una búsqueda manual ya trae lo que la persona quiere ver: no se reordena sola.
+    pub fn keep_order(&mut self) {
+        self.picked = true;
+    }
+
     /// ¿Hay letras de canciones distintas y la primera no es una coincidencia clara?
     /// Entonces el propio audio puede decidir cuál es la buena.
     pub fn ambiguous(&self) -> bool {

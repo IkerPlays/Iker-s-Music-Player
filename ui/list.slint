@@ -33,11 +33,23 @@ export component Row inherits Rectangle {
                 border-radius: 12px;
                 background: root.track.playing ? Theme.accent : Theme.raised;
                 animate background { duration: Theme.mid; }
-                Icon {
+                if !(root.track.playing && App.playing): Icon {
                     commands: root.track.usb ? Icons.usb : Icons.note;
                     tint: root.track.playing ? white : Theme.dim;
                     width: 20px;
                     height: 20px;
+                }
+                // La que suena enseña un ecualizador animado en vez de la nota.
+                if root.track.playing && App.playing: Rectangle {
+                    for k in 3: Rectangle {
+                        property <float> wave: 0.5 + 0.5 * sin(animation-tick() / (620ms + k * 140ms) * 360deg + k * 95deg);
+                        width: 4px;
+                        height: 6px + 14px * self.wave;
+                        x: 13px + k * 7px;
+                        y: 31px - self.height;
+                        border-radius: 2px;
+                        background: white;
+                    }
                 }
             }
         }

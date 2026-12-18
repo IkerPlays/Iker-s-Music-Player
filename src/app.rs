@@ -341,7 +341,10 @@ impl App {
                 }
             }
             match outcome {
-                lyrics::Outcome::Found(l) => {
+                lyrics::Outcome::Found(mut l) => {
+                    if manual.is_some() {
+                        l.keep_order();
+                    }
                     cache.save(&key, &l);
                     send(Some(l), "");
                 }
