@@ -168,7 +168,7 @@ fn strip_video_ids(s: &str) -> String {
 /// Palabras de sello, canal, película o vídeo de juego: nunca son el título ni el artista.
 const LABELS: &[&str] = &[
     "soundtrack", "ost", "records", "recordings", "vevo", "topic", "entertainment", "movie", "trailer",
-    "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures",
+    "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures", "youtube", "spotify",
 ];
 
 fn is_label(seg: &str) -> bool {
@@ -243,7 +243,14 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
     let mut out: Vec<Query> = Vec::new();
     let mut late: Vec<Query> = Vec::new();
     fn add(list: &mut Vec<Query>, title: String, artist: String) {
-        let q = Query { title: title.trim().to_string(), artist: artist.trim().to_string() };
+        let (mut title, artist) = (title.trim().to_string(), artist.trim().to_string());
+        // El artista repetido al final ("bad guy Billie Eilish") no es parte del título.
+        let k = artist.split_whitespace().count();
+        let words: Vec<&str> = title.split_whitespace().collect();
+        if k > 0 && words.len() > k && normalize(&words[words.len() - k..].join(" ")) == normalize(&artist) {
+            title = words[..words.len() - k].join(" ");
+        }
+        let q = Query { title, artist };
         if normalize(&q.title).chars().count() >= 2 && !list.contains(&q) {
             list.push(q);
         }
@@ -265,7 +272,9 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
             let mut segs: Vec<String> = Vec::new();
             for part in split_segments(&source) {
                 let part = tidy(&part, everything);
-                if normalize(&part).is_empty() || segs.contains(&part) {
+                // Los números de pista (05) no son ni título ni artista.
+                let digits_only = normalize(&part).chars().all(|c| c.is_ascii_digit() || c == ' ');
+                if normalize(&part).is_empty() || digits_only || segs.contains(&part) {
                     continue;
                 }
                 segs.push(part);
@@ -294,7 +303,13 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
                     }
                 }
                 n => {
-                    let n = n.min(3);
+                    // Con muchos trozos (Artista - Álbum - Pista - Título) interesan los dos primeros y el último.
+                    if n > 3 {
+                        let last = good[n - 1].clone();
+                        good.truncate(2);
+                        good.push(last);
+                    }
+                    let n = good.len().min(3);
                     for i in 0..n {
                         for j in i + 1..n {
                             add(&mut out, good[j].clone(), good[i].clone()); // "Artista - Título"
@@ -466,6 +481,16 @@ mod tests {
         assert!(has(&q, "Despacito", "Luis Fonsi"), "{q:?}");
         let q = queries("", "<unknown>", "y2mate.com_Quevedo_-_Columbia_letra_acortada.mp3");
         assert!(has(&q, "Columbia", "Quevedo"), "{q:?}");
+    }
+
+    #[test]
+    fn handles_album_tracks_and_repeated_artist() {
+        let q = queries("", "", "Daft Punk - Random Access Memories - 05 - Instant Crush.mp3");
+        assert!(has(&q, "Instant Crush", "Daft Punk"), "{q:?}");
+        let q = queries("", "", "Billie Eilish - bad guy (Official Music Video) Billie Eilish.mp3");
+        assert_eq!(q[0], Query { title: "bad guy".into(), artist: "Billie Eilish".into() }, "{q:?}");
+        let q = queries("", "", "Spotify - Despacito - Luis Fonsi.mp3");
+        assert!(has(&q, "Despacito", "Luis Fonsi") && q[0].title != "Spotify" && q[0].artist != "Spotify", "{q:?}");
     }
 
     #[test]
