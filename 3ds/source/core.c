@@ -348,7 +348,7 @@ static bool is_label(const char *seg)
 {
     static const char *const LABELS[] = {
         "soundtrack", "ost", "records", "recordings", "vevo", "topic", "entertainment", "movie", "trailer",
-        "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures", NULL };
+        "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures", "youtube", "spotify", NULL };
     char n[160];
     text_normalize(seg, n, sizeof(n));
     int count = 0;
@@ -431,9 +431,39 @@ static void clean_name(const char *in, char *out, size_t size)
     trim(out);
 }
 
-static void add_to(Query *out, int cap, int *count, const char *title, const char *artist)
+/* "bad guy Billie Eilish" con artista "Billie Eilish": el artista repetido al final no es del título. */
+static void drop_repeated_artist(char *title, const char *artist)
 {
-    char t[128], k[128];
+    int k = 0;
+    bool in = false;
+    for (const char *p = artist; *p; p++) {
+        if (*p == ' ') in = false;
+        else if (!in) { in = true; k++; }
+    }
+    if (k == 0) return;
+    char *starts[32];
+    int n = 0;
+    in = false;
+    for (char *p = title; *p && n < 32; p++) {
+        if (*p == ' ') in = false;
+        else if (!in) { in = true; starts[n++] = p; }
+    }
+    if (n <= k) return;
+    char na[128], nt[128];
+    text_normalize(artist, na, sizeof(na));
+    text_normalize(starts[n - k], nt, sizeof(nt));
+    if (strcmp(na, nt)) return;
+    char *cut = starts[n - k];
+    while (cut > title && cut[-1] == ' ') cut--;
+    *cut = 0;
+}
+
+static void add_to(Query *out, int cap, int *count, const char *title_in, const char *artist)
+{
+    char t[128], k[128], title_buf[128];
+    snprintf(title_buf, sizeof(title_buf), "%s", title_in);
+    drop_repeated_artist(title_buf, artist);
+    const char *title = title_buf;
     text_normalize(title, t, sizeof(t));
     if (strlen(t) < 2 || *count >= cap) return;
     for (int i = 0; i < *count; i++) {
@@ -496,6 +526,11 @@ int text_queries(const char *title, const char *artist, const char *filename, Qu
                 char norm[8];
                 text_normalize(part, norm, sizeof(norm));
                 if (!*norm) continue;
+                /* Los números de pista (05) no son ni título ni artista. */
+                bool digits = true;
+                for (const char *q = norm; *q; q++)
+                    if ((*q < '0' || *q > '9') && *q != ' ') digits = false;
+                if (digits && strlen(norm) < 7) continue;
                 tidy(raw[i].text, strict, sizeof(strict), true);
                 bool label = is_label(strict);
                 bool dup = false;
@@ -528,6 +563,11 @@ int text_queries(const char *title, const char *artist, const char *filename, Qu
                     add(out, &count, left, colon + 2);
                 }
             } else if (ngood > 1) {
+                /* Con muchos trozos (Artista - Álbum - Pista - Título): los dos primeros y el último. */
+                if (ngood > 3) {
+                    snprintf(good[2], 128, "%s", good[ngood - 1]);
+                    ngood = 3;
+                }
                 int n = ngood < 3 ? ngood : 3;
                 for (int i = 0; i < n; i++)
                     for (int j = i + 1; j < n; j++) {

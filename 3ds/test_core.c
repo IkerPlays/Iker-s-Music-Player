@@ -43,6 +43,10 @@ int main(void)
 
     assert(text_similarity("Despaci", "Despacito") > 0.8f);
     assert(text_similarity("Corazón partío", "corazon partio") > 0.99f);
+    n = text_queries("", "", "Daft Punk - Random Access Memories - 05 - Instant Crush.mp3", q);
+    assert(has(q, n, "Instant Crush", "Daft Punk"));
+    n = text_queries("", "", "Billie Eilish - bad guy (Official Music Video) Billie Eilish.mp3", q);
+    assert(has(q, n, "bad guy", "Billie Eilish"));
     n = text_queries("", "", "y2mate.com - Kendrick Lamar - HUMBLE._v8.mp3", q);
     assert(has(q, n, "HUMBLE", "Kendrick Lamar") || has(q, n, "HUMBLE.", "Kendrick Lamar"));
     n = text_queries("", "", "Juice WRLD - Lucid Dreams (Dir. by @_ColeBennett_).mp3", q);
