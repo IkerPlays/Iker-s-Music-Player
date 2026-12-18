@@ -36,6 +36,9 @@ pub struct Lyrics {
     /// Puntos fijados a mano: (índice de línea, ms reales).
     pub anchors: Vec<(usize, i64)>,
     pub auto_aligned: bool,
+    /// Ya se comparó cada letra con el audio para elegir la buena.
+    #[serde(default)]
+    picked: bool,
     saved_at: u64,
 }
 
@@ -84,6 +87,45 @@ impl Lyrics {
                 (ms > -1500 && ms < end).then(|| (i, lrc::Line { ms: ms.max(0), text: l.text.clone() }))
             })
             .collect()
+    }
+
+    /// ¿Hay letras de canciones distintas y la primera no es una coincidencia clara?
+    /// Entonces el propio audio puede decidir cuál es la buena.
+    pub fn ambiguous(&self) -> bool {
+        if self.picked || self.chosen != 0 || !self.anchors.is_empty() || self.offset_ms != 0 {
+            return false;
+        }
+        let synced: Vec<&Version> = self.versions.iter().filter(|v| v.synced.len() >= 4).collect();
+        let Some(first) = synced.first() else { return false };
+        if first.score >= 0.9 && matches!(first.length, Length::Exact) {
+            return false;
+        }
+        synced.iter().skip(1).any(|v| matching::similarity(&v.artist, &first.artist) < 0.6)
+    }
+
+    /// Compara los comienzos de línea de cada versión con la voz del audio y se queda
+    /// con la que mejor encaja. Devuelve `true` si cambió la elegida.
+    pub fn pick_by_audio(&mut self, envelope: &[f32]) -> bool {
+        self.picked = true;
+        let fits: Vec<(usize, align::Fit)> = self
+            .versions
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.synced.len() >= 4)
+            .filter_map(|(i, v)| {
+                let starts: Vec<i64> = v.synced.iter().filter(|l| !l.text.is_empty()).map(|l| l.ms).collect();
+                align::fit(envelope, &starts, v.duration).map(|f| (i, f))
+            })
+            .collect();
+        let current = fits.iter().find(|(i, _)| *i == self.chosen).map_or(0.0, |x| x.1.confidence);
+        let best = fits.iter().filter(|(_, f)| f.confident).max_by(|a, b| a.1.confidence.total_cmp(&b.1.confidence));
+        match best {
+            Some(&(i, f)) if i != self.chosen && f.confidence > current + 0.1 => {
+                self.chosen = i;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Intenta cuadrar la letra con el audio. Devuelve `true` si cambió algo.
@@ -470,5 +512,49 @@ mod tests {
         age(&cache, "hay");
         assert!(cache.load("hay").is_some(), "una letra encontrada no caduca");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn version(artist: &str, starts: &[i64], score: f64, length: Length) -> Version {
+        Version {
+            title: "Random".into(), artist: artist.into(), source: "x".into(), duration: 110.0, length, score,
+            synced: starts.iter().map(|&ms| lrc::Line { ms, text: "la".into() }).collect(),
+            plain: String::new(), instrumental: false,
+        }
+    }
+
+    #[test]
+    fn audio_picks_the_lyrics_that_fit_the_voice() {
+        // Dos canciones llamadas igual: solo una coincide con dónde canta la voz.
+        let right: Vec<i64> = vec![10_000, 14_000, 19_500, 22_500, 31_000, 36_500, 40_000, 47_500, 52_000, 61_000, 66_500, 73_000, 80_500, 84_000, 95_000, 99_500];
+        let wrong: Vec<i64> = vec![5_000, 9_000, 16_000, 27_000, 33_000, 43_000, 49_000, 55_000, 58_000, 64_000, 70_000, 77_000, 88_000, 91_000, 102_000, 105_000];
+        let env: Vec<f32> = (0..(110.0 * align::RATE) as usize)
+            .map(|i| {
+                let t = i as f64 / align::RATE;
+                if right.iter().any(|&l| t >= l as f64 / 1000.0 && t < l as f64 / 1000.0 + 1.8) { 1.0 } else { 0.1 }
+            })
+            .collect();
+        let mut l = Lyrics {
+            versions: vec![version("Otra Persona", &wrong, 0.78, Length::Close), version("Sobrem", &right, 0.76, Length::Exact)],
+            ..Default::default()
+        };
+        assert!(l.ambiguous());
+        assert!(l.pick_by_audio(&env));
+        assert_eq!(l.chosen, 1);
+        assert!(!l.ambiguous(), "solo se decide una vez");
+    }
+
+    #[test]
+    fn clear_matches_and_same_artist_skip_the_audio_check() {
+        let starts: Vec<i64> = (0..8).map(|i| i * 9_000).collect();
+        let sure = Lyrics {
+            versions: vec![version("A", &starts, 0.97, Length::Exact), version("B", &starts, 0.8, Length::Exact)],
+            ..Default::default()
+        };
+        assert!(!sure.ambiguous());
+        let same = Lyrics {
+            versions: vec![version("A", &starts, 0.7, Length::Close), version("A", &starts, 0.7, Length::Cut)],
+            ..Default::default()
+        };
+        assert!(!same.ambiguous());
     }
 }

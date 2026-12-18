@@ -89,7 +89,8 @@ component MiniPlayer inherits Rectangle {
         width: parent.width - 16px;
         height: parent.height - 8px;
         border-radius: 20px;
-        background: Theme.raised;
+        // Un tinte del color de la carátula que se desvanece hacia el fondo.
+        background: @linear-gradient(100deg, Theme.accent.with-alpha(0.30) 0%, Theme.raised 65%);
         clip: true;
         TouchArea { clicked => { App.open = true; } }
         Rectangle {
@@ -98,6 +99,7 @@ component MiniPlayer inherits Rectangle {
             height: 3px;
             width: parent.width * App.progress;
             background: Theme.accent;
+            animate width { duration: 260ms; }
         }
         HorizontalLayout {
             padding: 9px;
@@ -255,14 +257,23 @@ export component AppWindow inherits Window {
         }
     }
 
-    if App.toast != "": Rectangle {
+    // El aviso entra deslizándose y se va desvaneciendo; recuerda el último texto para no quedar vacío al irse.
+    toast := Rectangle {
+        property <string> current: App.toast;
+        property <string> last;
+        property <bool> on: App.toast != "";
+        changed current => { if (self.current != "") { self.last = self.current; } }
         width: min(parent.width - 24px, note.preferred-width + 32px);
         height: 40px;
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.bottom - 160px;
+        y: parent.height - root.bottom - 160px + (self.on ? 0px : 14px);
+        opacity: self.on ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate y { duration: Theme.mid; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate opacity { duration: Theme.mid; }
         border-radius: 20px;
         background: #2b2f42f0;
-        note := Text { text: App.toast; color: Theme.text; font-size: 13px; overflow: elide; width: parent.width - 24px; horizontal-alignment: center; }
+        note := Text { text: toast.last; color: Theme.text; font-size: 13px; overflow: elide; x: 12px; width: parent.width - 24px; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
     }
     }
 }

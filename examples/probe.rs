@@ -23,7 +23,16 @@ fn main() {
         let what = match outcome {
             Outcome::Found(l) => {
                 let v = &l.versions[0];
-                format!("{} - {} [{}] {} líneas, {:?}, {:.2}", v.artist, v.title, v.source, v.synced.len(), v.length, v.score)
+                let others: Vec<String> = l
+                    .versions
+                    .iter()
+                    .skip(1)
+                    .map(|v| format!("{} - {} ({:.0}s, {:?}, {:.2}, {} líneas)", v.artist, v.title, v.duration, v.length, v.score, v.synced.len()))
+                    .collect();
+                format!(
+                    "{} - {} [{}] {} líneas, {:?}, {:.2}; otras: {}",
+                    v.artist, v.title, v.source, v.synced.len(), v.length, v.score, others.join(" | ")
+                )
             }
             Outcome::NotFound => "no encontrada".into(),
             Outcome::Offline => "sin respuesta".into(),

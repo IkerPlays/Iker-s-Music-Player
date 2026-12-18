@@ -379,7 +379,8 @@ impl App {
     fn maybe_align(&mut self) {
         let Some(l) = &self.lyrics else { return };
         let Some(v) = l.current() else { return };
-        if v.synced.is_empty() || v.length == matching::Length::Exact || l.auto_aligned || !l.anchors.is_empty() || l.offset_ms != 0 {
+        let skip = v.synced.is_empty() || v.length == matching::Length::Exact || l.auto_aligned || !l.anchors.is_empty() || l.offset_ms != 0;
+        if skip && !l.ambiguous() {
             return;
         }
         let Some(t) = self.current.as_deref().and_then(|i| self.track(i)) else { return };
@@ -513,9 +514,13 @@ impl App {
                 if self.current.as_ref() != Some(&id) {
                     return;
                 }
-                if self.lyrics.as_mut().is_some_and(|l| l.auto_align(&envelope)) {
-                    self.save_lyrics();
-                    self.show_lyrics();
+                if let Some(l) = self.lyrics.as_mut() {
+                    // Si hay letras de canciones distintas, que decida cuál es la que canta la voz.
+                    let picked = l.ambiguous() && l.pick_by_audio(&envelope);
+                    if l.auto_align(&envelope) || picked {
+                        self.save_lyrics();
+                        self.show_lyrics();
+                    }
                 }
             }
             Msg::Update(result, manual) => match result {
