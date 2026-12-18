@@ -896,6 +896,8 @@ impl Controller {
             app.set_library(cached.into_iter().filter(|t| t.source == "local").collect());
         }
         app.refresh_list();
+        let data_for_prune = app.data.clone();
+        std::thread::spawn(move || cover::prune(&data_for_prune));
         app.scan();
         if app.settings.auto_update {
             app.check_update(false);

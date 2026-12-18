@@ -20,6 +20,31 @@ fn age_days(path: &Path) -> Option<u64> {
     Some(modified.elapsed().ok()?.as_secs() / 86_400)
 }
 
+/// Tope de la carpeta de carátulas guardadas: al pasarlo se borran las más antiguas.
+const MAX_BYTES: u64 = 120 * 1024 * 1024;
+
+/// Mantiene la carpeta de carátulas por debajo del tope (borra primero lo más antiguo).
+pub fn prune(data: &Path) {
+    let Ok(entries) = std::fs::read_dir(data.join("caratulas")) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            Some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort();
+    for (_, size, path) in files {
+        if total <= MAX_BYTES {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
 /// Carátula de la canción: del disco si ya se buscó, y si no, de iTunes. Es lento: usar en un hilo aparte.
 pub fn find(data: &Path, t: &Track) -> Option<Vec<u8>> {
     let dir = data.join("caratulas");
@@ -77,6 +102,16 @@ mod tests {
         let (hit, _) = files(&data.join("caratulas"), &track());
         std::fs::write(&hit, b"jpg").unwrap();
         assert_eq!(find(&data, &track()), Some(b"jpg".to_vec()));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn pruning_keeps_small_folders_untouched() {
+        let data = temp("prune");
+        let (hit, _) = files(&data.join("caratulas"), &track());
+        std::fs::write(&hit, b"jpg").unwrap();
+        prune(&data);
+        assert!(hit.exists());
         let _ = std::fs::remove_dir_all(data);
     }
 
