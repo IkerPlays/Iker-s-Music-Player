@@ -67,8 +67,12 @@ fn main() -> Result<(), slint::PlatformError> {
     let trimmer = slint::Timer::default();
     {
         let weak = window.as_weak();
+        let mut ticks = 0u32;
         trimmer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(20), move || {
-            if weak.upgrade().is_some_and(|w| !w.window().is_visible()) {
+            ticks += 1;
+            // Escondida, cada 20 s; a la vista, cada minuto y medio (un recorte es barato pero no gratis).
+            let hidden = weak.upgrade().is_some_and(|w| !w.window().is_visible());
+            if hidden || ticks % 5 == 0 {
                 ikers_music::platform::trim_memory();
             }
         });
