@@ -65,12 +65,24 @@ impl From<LrcLib> for Candidate {
 
 pub fn lrclib_search(title: &str, artist: &str) -> Result<Vec<Candidate>, ureq::Error> {
     let url = "https://lrclib.net/api/search";
-    let found: Vec<serde_json::Value> = if artist.is_empty() {
-        get_json(url, &[("q", title)], None)?
-    } else {
-        get_json(url, &[("track_name", title), ("artist_name", artist)], None)?
+    if !artist.is_empty() {
+        let found: Vec<serde_json::Value> = get_json(url, &[("track_name", title), ("artist_name", artist)], None)?;
+        return Ok(rows::<LrcLib>(found).into_iter().map(Into::into).collect());
+    }
+    // Sin artista, la búsqueda libre y la de nombre de pista devuelven listas distintas: se juntan.
+    let free: Result<Vec<serde_json::Value>, _> = get_json(url, &[("q", title)], None);
+    let exact: Result<Vec<serde_json::Value>, _> = get_json(url, &[("track_name", title)], None);
+    let (free, exact) = match (free, exact) {
+        (Err(e), Err(_)) => return Err(e),
+        (a, b) => (a.unwrap_or_default(), b.unwrap_or_default()),
     };
-    Ok(rows::<LrcLib>(found).into_iter().map(Into::into).collect())
+    let mut seen = std::collections::HashSet::new();
+    let merged = rows::<LrcLib>(free.into_iter().chain(exact).collect())
+        .into_iter()
+        .filter(|r| seen.insert((r.track_name.clone(), r.artist_name.clone(), r.duration.map(|d| d as i64))))
+        .map(Into::into)
+        .collect();
+    Ok(merged)
 }
 
 pub fn lrclib_free(text: &str) -> Result<Vec<Candidate>, ureq::Error> {

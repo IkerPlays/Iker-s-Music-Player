@@ -3,7 +3,8 @@
 Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y Nintendo 3DS homebrew (Iker's Studio).
 
 - Música del dispositivo, carpetas y memorias USB.
-- Letras sincronizadas que se buscan solas (LRCLIB, iTunes, NetEase y, opcionalmente, tu servidor [Lyrica](https://github.com/Wilooper/Lyrica)).
+- Letras sincronizadas que se buscan solas (LRCLIB, iTunes, NetEase y, opcionalmente, tu servidor [Lyrica](https://github.com/Wilooper/Lyrica)). Entienden nombres de descargas de YouTube (ID `[xxxx]`, sello, película, `_` como separador), versiones recortadas y títulos genéricos (decide la duración y, si hay varias canciones con el mismo título, el audio).
+- Reconocimiento por el sonido (opcional): pega en Ajustes una clave gratuita de [AcoustID](https://acoustid.org/new-application) y, si el nombre del archivo no da con la canción, se identifica por su huella de audio y se busca con el nombre verdadero.
 - Sigue sonando en segundo plano.
 - Ecualizador, temporizador, favoritas, cola.
 - Actualizaciones: canal estable automático y devbuilds opcionales.

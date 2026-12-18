@@ -274,6 +274,7 @@ impl App {
         let (tx, cache) = (self.tx.clone(), self.cache.clone());
         let t = t.clone();
         let (online, netease, lyrica_url) = (self.settings.online_lyrics, self.settings.netease, self.settings.lyrica_url.trim().to_string());
+        let acoustid = self.settings.acoustid_key.trim().to_string();
         std::thread::spawn(move || {
             let key = t.key();
             let send = |l: Option<Lyrics>, status: &'static str| {
@@ -300,17 +301,18 @@ impl App {
                 send(None, "La búsqueda en Internet está desactivada");
                 return;
             }
-            let run = || {
+            let run_as = |manual: Option<String>| {
                 lyrics::search(&lyrics::Request {
                     title: t.title.clone(),
                     artist: t.artist.clone(),
                     filename: t.filename.clone(),
                     duration: t.duration,
-                    manual: manual.clone(),
+                    manual,
                     allow_netease: netease,
                     lyrica_url: lyrica_url.clone(),
                 })
             };
+            let run = || run_as(manual.clone());
             let mut outcome = run();
             // Sin conexión (wifi que tarda en volver, por ejemplo): reintenta sola.
             for _ in 0..3 {
@@ -319,6 +321,24 @@ impl App {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(15));
                 outcome = run();
+            }
+            // Último recurso: si no hay letra o la coincidencia es floja, reconocer la canción
+            // por cómo suena y buscar con el nombre verdadero.
+            let weak = match &outcome {
+                lyrics::Outcome::NotFound => true,
+                lyrics::Outcome::Found(l) => l.versions.first().is_none_or(|v| v.score < 0.8),
+                lyrics::Outcome::Offline => false,
+            };
+            if weak && manual.is_none() && !acoustid.is_empty() {
+                let ext = t.filename.rsplit_once('.').map(|x| x.1).unwrap_or("").to_string();
+                let heard = Platform::open(&t.id)
+                    .and_then(|f| lyrics::fingerprint::print(f, &ext))
+                    .and_then(|p| lyrics::fingerprint::lookup(&acoustid, &p).ok().flatten());
+                if let Some((title, artist)) = heard {
+                    if let lyrics::Outcome::Found(l) = run_as(Some(format!("{artist} - {title}"))) {
+                        outcome = lyrics::Outcome::Found(l);
+                    }
+                }
             }
             match outcome {
                 lyrics::Outcome::Found(l) => {
@@ -445,6 +465,7 @@ impl App {
         g.set_online_lyrics(s.online_lyrics);
         g.set_netease(s.netease);
         g.set_lyrica_url(s.lyrica_url.as_str().into());
+        g.set_acoustid_key(s.acoustid_key.as_str().into());
         g.set_karaoke(s.karaoke);
         g.set_gpu(s.gpu);
         g.set_animations(s.animations);
@@ -959,6 +980,7 @@ impl Controller {
                 a.settings.online_lyrics = g.get_online_lyrics();
                 a.settings.netease = g.get_netease();
                 a.settings.lyrica_url = g.get_lyrica_url().to_string();
+                a.settings.acoustid_key = g.get_acoustid_key().trim().to_string();
                 a.settings.karaoke = g.get_karaoke();
                 a.settings.gpu = g.get_gpu();
                 a.settings.animations = g.get_animations();

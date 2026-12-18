@@ -26,6 +26,8 @@ strsim = "0.11"
 unicode-normalization = "0.1"
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm"] }
 log = "0.4"
+rusty-chromaprint = "0.3.0"
+base64 = "0.23.1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "system-tray", "raw-window-handle-06"] }

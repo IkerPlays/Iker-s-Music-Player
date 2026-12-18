@@ -11,6 +11,8 @@ pub struct Settings {
     pub online_lyrics: bool,
     pub netease: bool,
     pub lyrica_url: String,
+    /// Clave gratuita de AcoustID para reconocer canciones por su sonido.
+    pub acoustid_key: String,
     pub karaoke: bool,
     pub gpu: bool,
     pub animations: bool,
@@ -30,6 +32,7 @@ impl Default for Settings {
             online_lyrics: true,
             netease: true,
             lyrica_url: String::new(),
+            acoustid_key: String::new(),
             karaoke: false,
             gpu: false,
             animations: true,

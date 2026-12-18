@@ -43,6 +43,13 @@ export component SettingsView inherits ScrollView {
                 text <=> App.lyrica-url;
                 accepted => { App.settings-changed(); }
             }
+            Text { text: "Reconocer por el sonido: clave de AcoustID (opcional)"; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+            LineEdit {
+                placeholder-text: "Clave gratuita de acoustid.org/new-application";
+                text <=> App.acoustid-key;
+                accepted => { App.settings-changed(); }
+            }
+            Text { text: "Si el nombre del archivo no da con la canción, se reconoce por cómo suena."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
             HorizontalLayout { alignment: start; Chip { text: "Borrar letras guardadas"; clicked => { App.clear-lyrics(); } } }
         }
 

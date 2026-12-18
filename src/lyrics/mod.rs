@@ -1,5 +1,6 @@
 //! Búsqueda, puntuación y caché de letras.
 
+pub mod fingerprint;
 mod providers;
 
 use crate::core::matching::{self, Length, Query};

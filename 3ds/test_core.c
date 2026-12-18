@@ -66,6 +66,9 @@ int main(void)
     Query zero = { "Zero to Hero", "BENEE" };
     assert(text_score(&zero, "Zero To Hero - From A Minecraft Movie Soundtrack", "BENEE", 150, 150) >= SCORE_ACCEPT);
 
+    n = text_queries("", "", "Bad Bunny: Tití Me Preguntó (Video Oficial).mp3", q);
+    assert(has(q, n, "Tití Me Preguntó", "Bad Bunny"));
+
     Query c = { "Columbia", "Quevedo" };
     assert(text_score(&c, "Columbia", "Quevedo", 95, 190) >= SCORE_ACCEPT);
     assert(text_score(&c, "Yellow", "Quevedo", 190, 190) == 0);

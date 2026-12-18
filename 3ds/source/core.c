@@ -509,6 +509,14 @@ int text_queries(const char *title, const char *artist, const char *filename, Qu
                 }
                 add(out, &count, good[0], who);
                 add(out, &count, good[0], "");
+                /* "Artista: Título" (como los nombra LRCLIB): también se prueba partido. */
+                char *colon = strstr(good[0], ": ");
+                if (colon && colon != good[0] && colon[2]) {
+                    char left[128];
+                    snprintf(left, sizeof(left), "%.*s", (int)(colon - good[0]), good[0]);
+                    add(out, &count, colon + 2, left);
+                    add(out, &count, left, colon + 2);
+                }
             } else if (ngood > 1) {
                 int n = ngood < 3 ? ngood : 3;
                 for (int i = 0; i < n; i++)

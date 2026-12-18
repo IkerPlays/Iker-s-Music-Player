@@ -280,6 +280,11 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
                     }
                     add(&mut out, clean.clone(), artist.clone());
                     add(&mut out, clean.clone(), String::new());
+                    // "Artista: Título" (como los nombra LRCLIB): también se prueba partido.
+                    if let Some((a, b)) = clean.split_once(": ").filter(|(a, b)| !a.trim().is_empty() && !b.trim().is_empty()) {
+                        add(&mut out, b.to_string(), a.to_string());
+                        add(&mut out, a.to_string(), b.to_string());
+                    }
                 }
                 n => {
                     let n = n.min(3);
@@ -536,6 +541,14 @@ mod tests {
         let only = Query { title: "Random".into(), artist: String::new() };
         assert!(score(&only, "Random", "Sobrem", Length::Exact) >= ACCEPT);
         assert!(score(&only, "Random", "Otro", Length::Cut) >= ACCEPT);
+    }
+
+    #[test]
+    fn colon_between_artist_and_title() {
+        let q = queries("", "", "Bad Bunny: Tití Me Preguntó (Video Oficial).mp3");
+        assert!(has(&q, "Tití Me Preguntó", "Bad Bunny"), "{q:?}");
+        // El título entero sigue siendo una opción.
+        assert!(has(&q, "Bad Bunny: Tití Me Preguntó", ""), "{q:?}");
     }
 
     #[test]
