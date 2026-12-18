@@ -110,12 +110,21 @@ component Panel inherits Rectangle {
     in property <int> tab;
     if tab == 0: Stage { }
     if tab == 1: LyricsView { }
-    if tab == 2: ListView {
-        for track[i] in App.queue: Row {
-            track: track;
-            removable: !track.playing;
-            clicked => { App.jump(i); }
-            remove => { App.queue-remove(i); }
+    if tab == 2: VerticalLayout {
+        HorizontalLayout {
+            alignment: end;
+            padding-right: 16px;
+            padding-bottom: 4px;
+            if App.queue.length > 0: Chip { text: "Guardar como playlist"; clicked => { App.save-queue(); } }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for track[i] in App.queue: Row {
+                track: track;
+                removable: !track.playing;
+                clicked => { App.jump(i); }
+                remove => { App.queue-remove(i); }
+            }
         }
     }
 }

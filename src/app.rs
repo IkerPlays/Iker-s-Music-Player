@@ -74,6 +74,10 @@ fn rows(model: Vec<ui::TrackRow>) -> ModelRc<ui::TrackRow> {
     ModelRc::new(VecModel::from(model))
 }
 
+fn count_text(n: usize) -> String {
+    count(n, "canción", "canciones")
+}
+
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -931,6 +935,25 @@ impl Controller {
             a.session.playlists.retain(|p| p.name != group);
             a.group.clear();
             a.playlists_changed();
+        });
+        on!(on_save_queue, |a| {
+            let (ids, _) = a.platform.player().queue();
+            let keys: Vec<String> = ids.iter().filter_map(|id| a.track(id).map(Track::key)).collect();
+            if keys.is_empty() {
+                return;
+            }
+            let mut n = 1;
+            let name = loop {
+                let name = if n == 1 { "Cola guardada".to_string() } else { format!("Cola guardada {n}") };
+                if !a.session.playlists.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+                    break name;
+                }
+                n += 1;
+            };
+            let count = keys.len();
+            a.session.playlists.push(settings::Playlist { name: name.clone(), keys });
+            a.playlists_changed();
+            a.toast(&format!("Guardada en «{name}» ({})", count_text(count)));
         });
         on!(on_rename_playlist, |a, name: SharedString| {
             let name: String = name.trim().chars().take(60).collect();
