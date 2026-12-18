@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// Un "no hay letra" solo se recuerda un día.
 const MISS_TTL: u64 = 24 * 3600;
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Version {
@@ -456,7 +456,9 @@ impl Cache {
     pub fn load(&self, key: &str) -> Option<Lyrics> {
         let l: Lyrics = serde_json::from_slice(&std::fs::read(self.path(key)).ok()?).ok()?;
         let expired = l.versions.is_empty() && now().saturating_sub(l.saved_at) > MISS_TTL;
-        (l.version == CACHE_VERSION && !expired).then_some(l)
+        // Lo que la persona ajustó a mano se conserva aunque cambie la detección.
+        let by_hand = !l.versions.is_empty() && (!l.anchors.is_empty() || l.offset_ms != 0 || l.chosen != 0);
+        ((l.version == CACHE_VERSION || by_hand) && !expired).then_some(l)
     }
 
     pub fn save(&self, key: &str, lyrics: &Lyrics) {
