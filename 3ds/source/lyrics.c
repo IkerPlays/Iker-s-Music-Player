@@ -258,9 +258,10 @@ static void search(const Job *job)
         q[0] = original;
         if (count < MAX_QUERIES) count++;
     }
-    for (int i = 0; i < count && i < 3 && best.score < 1.0f && !superseded(job); i++) {
+    /* Con una letra sincronizada y fiable (0.84 + 0.2 de sincronizada) se deja de buscar. */
+    for (int i = 0; i < count && i < 8 && best.score < 1.04f && !superseded(job); i++) {
         lrclib(job, &q[i], false, &best);
-        if (best.score < 1.0f) lrclib(job, &q[i], true, &best);
+        if (best.score < 1.04f && *q[i].artist) lrclib(job, &q[i], true, &best);
     }
     Query real;
     if (best.score < 1.0f && count && !superseded(job) && identify(job, &q[0], &real)) {

@@ -1015,6 +1015,11 @@ impl Controller {
         self.inner.borrow_mut().event(e);
     }
 
+    /// Suelta lo que solo hace falta con la ventana abierta (carátulas grandes, listas dibujadas).
+    pub fn release_memory(&self) {
+        crate::platform::trim_memory();
+    }
+
     pub fn close_to_tray(&self) -> bool {
         let a = self.inner.borrow();
         a.settings.close_to_tray && a.current.is_some()

@@ -313,11 +313,96 @@ static void tidy(const char *in, char *out, size_t size, bool everything)
     }
 }
 
+/* IDs de YouTube que añaden yt-dlp y otros: "[rKYkv1-MDKc]". */
+static bool looks_like_video_id(const char *s, size_t n)
+{
+    if (n != 11) return false;
+    bool mark = false, lower = false, inner_upper = false;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!(isalnum(c) || c == '-' || c == '_')) return false;
+        if (isdigit(c) || c == '-' || c == '_') mark = true;
+        if (islower(c)) lower = true;
+        if (i > 0 && isupper(c)) inner_upper = true;
+    }
+    return mark || (lower && inner_upper);
+}
+
+static void strip_video_ids(char *s)
+{
+    char *out = s;
+    for (char *p = s; *p;) {
+        char *close = *p == '[' ? strchr(p, ']') : NULL;
+        if (close && looks_like_video_id(p + 1, (size_t)(close - p - 1))) {
+            p = close + 1;
+            continue;
+        }
+        *out++ = *p++;
+    }
+    *out = 0;
+}
+
+/* Palabras de sello, canal, película o vídeo de juego: nunca son el título ni el artista. */
+static bool is_label(const char *seg)
+{
+    static const char *const LABELS[] = {
+        "soundtrack", "ost", "records", "recordings", "vevo", "topic", "entertainment", "movie", "trailer",
+        "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures", NULL };
+    char n[160];
+    text_normalize(seg, n, sizeof(n));
+    int count = 0;
+    char last[64] = "";
+    for (char *save = NULL, *w = strtok_r(n, " ", &save); w; w = strtok_r(NULL, " ", &save)) {
+        for (int i = 0; LABELS[i]; i++)
+            if (!strcmp(w, LABELS[i])) return true;
+        count++;
+        snprintf(last, sizeof(last), "%s", w);
+    }
+    return count >= 2 && !strcmp(last, "music");
+}
+
+#define MAX_SEGS 8
+typedef struct {
+    char text[128];
+} Seg;
+
+/* Parte un nombre por " - ", " | " y " : " sin romper lo que va entre paréntesis. */
+static int split_segments(const char *in, Seg out[MAX_SEGS])
+{
+    int count = 0, depth = 0;
+    size_t n = 0;
+    char cur[128];
+    for (const char *p = in;; p++) {
+        bool end = !*p;
+        bool sep = !end && depth == 0 && p[0] == ' ' && strchr("-|:", p[1]) && p[1] && p[2] == ' ';
+        if (end || sep) {
+            cur[n] = 0;
+            char *a = cur;
+            while (*a == ' ') a++;
+            size_t len = strlen(a);
+            while (len && a[len - 1] == ' ') a[--len] = 0;
+            if (len && count < MAX_SEGS) snprintf(out[count++].text, sizeof(out[0].text), "%s", a);
+            n = 0;
+            if (end) break;
+            p += 2; /* " -" ; el espacio de después lo salta el for */
+            continue;
+        }
+        if (strchr("([{", *p)) depth++;
+        else if (strchr(")]}", *p) && depth > 0) depth--;
+        if (n + 1 < sizeof(cur)) cur[n++] = *p;
+    }
+    return count;
+}
+
 static void clean_name(const char *in, char *out, size_t size)
 {
     snprintf(out, size, "%s", in);
     char *dot = strrchr(out, '.');
     if (dot && strlen(dot) <= 5 && !strchr(dot, ' ')) *dot = 0;
+    strip_video_ids(out);
+    /* En los títulos de YouTube "|" se guarda como "_": separa partes, no es un espacio. */
+    for (char *p = out; *p; p++)
+        if (!strncmp(p, " _ ", 3)) p[1] = '|';
     for (char *p = out; *p; p++)
         if (*p == '_') *p = ' ';
     /* "01. Título", "02 - Título" */
@@ -336,11 +421,11 @@ static void clean_name(const char *in, char *out, size_t size)
     trim(out);
 }
 
-static void add(Query out[MAX_QUERIES], int *count, const char *title, const char *artist)
+static void add_to(Query *out, int cap, int *count, const char *title, const char *artist)
 {
     char t[128], k[128];
     text_normalize(title, t, sizeof(t));
-    if (strlen(t) < 2 || *count >= MAX_QUERIES) return;
+    if (strlen(t) < 2 || *count >= cap) return;
     for (int i = 0; i < *count; i++) {
         text_normalize(out[i].title, k, sizeof(k));
         if (!strcmp(k, t) && !strcasecmp(out[i].artist, artist)) return;
@@ -349,6 +434,8 @@ static void add(Query out[MAX_QUERIES], int *count, const char *title, const cha
     snprintf(out[*count].artist, sizeof(out->artist), "%s", artist);
     (*count)++;
 }
+
+#define add(out, count, title, artist) add_to(out, 8, count, title, artist)
 
 /* Delante, la forma oficial de un nombre abreviado: la entienden los buscadores. */
 static void add_official(Query out[MAX_QUERIES], int *count)
@@ -374,31 +461,74 @@ static void add_official(Query out[MAX_QUERIES], int *count)
 
 int text_queries(const char *title, const char *artist, const char *filename, Query out[MAX_QUERIES])
 {
-    int count = 0;
+    int count = 0, nlate = 0;
+    Query late[MAX_QUERIES];
     char who[96] = "";
-    if (artist && *artist && strcasecmp(artist, "<unknown>")) tidy(artist, who, sizeof(who), true);
+    if (artist && *artist && strcasecmp(artist, "<unknown>")) {
+        tidy(artist, who, sizeof(who), true);
+        size_t n = strlen(who);
+        if (n > 8 && !strcasecmp(who + n - 8, " - Topic")) who[n - 8] = 0;
+        if (is_label(who)) *who = 0;
+    }
     const char *sources[2] = { title, filename };
     for (int s = 0; s < 2; s++) {
         if (!sources[s] || !*sources[s]) continue;
         char name[192];
         clean_name(sources[s], name, sizeof(name));
         for (int everything = 0; everything < 2; everything++) {
-            char clean[192];
-            tidy(name, clean, sizeof(clean), everything);
-            char *dash = strstr(clean, " - ");
-            if (dash) {
-                *dash = 0;
-                char a[128], b[128];
-                tidy(clean, a, sizeof(a), everything);
-                tidy(dash + 3, b, sizeof(b), everything);
-                add(out, &count, b, a);
-                add(out, &count, a, b);
-                if (*who) add(out, &count, b, who);
-            } else {
-                add(out, &count, clean, who);
-                add(out, &count, clean, "");
+            Seg raw[MAX_SEGS];
+            int total = split_segments(name, raw);
+            char good[MAX_SEGS][128], bad[MAX_SEGS][128];
+            int ngood = 0, nbad = 0;
+            for (int i = 0; i < total; i++) {
+                char part[128], strict[128];
+                tidy(raw[i].text, part, sizeof(part), everything);
+                char norm[8];
+                text_normalize(part, norm, sizeof(norm));
+                if (!*norm) continue;
+                tidy(raw[i].text, strict, sizeof(strict), true);
+                bool label = is_label(strict);
+                bool dup = false;
+                for (int k = 0; k < ngood; k++) dup |= !strcmp(good[k], part);
+                for (int k = 0; k < nbad; k++) dup |= !strcmp(bad[k], part);
+                if (dup) continue;
+                snprintf(label ? bad[nbad++] : good[ngood++], 128, "%s", label ? strict : part);
             }
+            if (!ngood) { /* todo parecía sello: mejor probar que nada */
+                for (int k = 0; k < nbad; k++) snprintf(good[ngood++], 128, "%s", bad[k]);
+                nbad = 0;
+            }
+            if (ngood == 1) {
+                char *by = NULL;
+                for (char *p = good[0]; *p; p++)
+                    if (!strncasecmp(p, " by ", 4)) by = p;
+                if (by) {
+                    char t[128];
+                    snprintf(t, sizeof(t), "%.*s", (int)(by - good[0]), good[0]);
+                    add(out, &count, t, by + 4);
+                }
+                add(out, &count, good[0], who);
+                add(out, &count, good[0], "");
+            } else if (ngood > 1) {
+                int n = ngood < 3 ? ngood : 3;
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++) {
+                        add(out, &count, good[j], good[i]); /* "Artista - Título" */
+                        add(out, &count, good[i], good[j]); /* "Título - Artista" */
+                    }
+                if (*who)
+                    for (int i = 0; i < n; i++) add(out, &count, good[i], who);
+                /* El título solo: lo que sobra puede ser basura ("Full layout"). */
+                for (int i = 0; i < n; i++) add_to(late, MAX_QUERIES, &nlate, good[i], "");
+            }
+            for (int k = 0; k < nbad; k++) add_to(late, MAX_QUERIES, &nlate, bad[k], "");
         }
+    }
+    for (int i = 0; i < nlate && count < MAX_QUERIES; i++) {
+        bool seen = false;
+        for (int k = 0; k < count; k++)
+            seen |= !strcmp(out[k].title, late[i].title) && !strcmp(out[k].artist, late[i].artist);
+        if (!seen) out[count++] = late[i];
     }
     add_official(out, &count);
     return count;
@@ -411,13 +541,30 @@ float text_score(const Query *q, const char *title, const char *artist, double o
     tidy(title, clean, sizeof(clean), true);
     float t2 = text_similarity(q->title, clean) * 0.99f;
     if (t2 > t) t = t2;
+    /* "Zero To Hero - From A Minecraft Movie Soundtrack": cualquier trozo puede ser el título. */
+    Seg parts[MAX_SEGS];
+    int np = split_segments(title, parts);
+    for (int i = 0; np > 1 && i < np; i++) {
+        tidy(parts[i].text, clean, sizeof(clean), true);
+        if (is_label(clean)) continue;
+        float t3 = text_similarity(q->title, clean) * 0.99f;
+        if (t3 > t) t = t3;
+    }
     if (t < 0.55f) return 0;
     float bonus = 0.05f;
     if (ours > 0 && theirs > 0) {
         double d = ours - theirs;
         bonus = fabs(d) <= 3 ? 0.14f : fabs(d) <= 10 ? 0.09f : d < 0 ? 0.04f : 0.02f;
     }
-    if (!*q->artist) return t * 0.74f + bonus;
+    if (!*q->artist) {
+        /* Un título corto y sin artista lo comparten muchas canciones: la duración decide. */
+        char n[160];
+        text_normalize(q->title, n, sizeof(n));
+        int words = 1;
+        for (char *p = n; *p; p++) words += *p == ' ';
+        bool longer = ours > 0 && theirs > 0 && ours - theirs > 10;
+        return words <= 2 && longer ? (t * 0.74f + bonus) * 0.8f : t * 0.74f + bonus;
+    }
     float a = text_similarity(q->artist, artist);
     /* "Bizarrap, Quevedo": vale con que coincida uno. */
     char names[192];

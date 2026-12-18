@@ -18,7 +18,7 @@ typedef struct {
     char artist[96];
 } Query;
 
-#define MAX_QUERIES 6
+#define MAX_QUERIES 12
 
 bool lrc_parse(const char *text, Lrc *out);
 void lrc_free(Lrc *lrc);

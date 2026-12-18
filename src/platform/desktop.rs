@@ -14,6 +14,27 @@ use std::time::Duration;
 
 const INSTANCE_PORT: u16 = 47653;
 
+/// Devuelve al sistema la memoria que la app ya no usa. Con la ventana escondida en la
+/// bandeja el Administrador de tareas pasa de decenas de MB a unos pocos.
+pub fn trim_memory() {
+    #[cfg(windows)]
+    // SAFETY: pide al sistema que recorte el conjunto de trabajo del propio proceso.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: función de glibc sin requisitos sobre el estado del programa.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
 pub struct Platform {
     pub player: DesktopPlayer,
     media: Option<MediaControls>,

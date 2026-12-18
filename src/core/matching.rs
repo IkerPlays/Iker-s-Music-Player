@@ -140,6 +140,67 @@ fn tidy(s: &str, everything: bool) -> String {
         .to_string()
 }
 
+/// Los IDs de YouTube que añaden yt-dlp y otros: "[rKYkv1-MDKc]".
+fn looks_like_video_id(s: &str) -> bool {
+    s.chars().count() == 11
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && (s.chars().any(|c| c.is_ascii_digit() || c == '-' || c == '_')
+            || s.chars().skip(1).any(|c| c.is_ascii_uppercase()) && s.chars().any(|c| c.is_ascii_lowercase()))
+}
+
+fn strip_video_ids(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(open) = rest.find('[') {
+        let Some(len) = rest[open..].find(']') else { break };
+        let inner = &rest[open + 1..open + len];
+        out.push_str(&rest[..open]);
+        if !looks_like_video_id(inner) {
+            out.push_str(&rest[open..=open + len]);
+        }
+        rest = &rest[open + len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Palabras de sello, canal, película o vídeo de juego: nunca son el título ni el artista.
+const LABELS: &[&str] = &[
+    "soundtrack", "ost", "records", "recordings", "vevo", "topic", "entertainment", "movie", "trailer",
+    "gameplay", "layout", "gdgt", "ffa", "channel", "studios", "network", "films", "pictures",
+];
+
+fn is_label(seg: &str) -> bool {
+    let n = normalize(seg);
+    let words: Vec<&str> = n.split(' ').collect();
+    words.iter().any(|w| LABELS.contains(w)) || (words.len() >= 2 && words.last() == Some(&"music"))
+}
+
+/// Parte un nombre en trozos por " - ", " | ", " : ", sin romper lo que va entre paréntesis.
+fn split_segments(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut depth = 0i32;
+    for word in s.split_whitespace() {
+        if depth == 0 && matches!(word, "-" | "|" | ":" | "::" | "//" | "~" | "·" | "•") {
+            out.push(cur.join(" "));
+            cur.clear();
+            continue;
+        }
+        for c in word.chars() {
+            match c {
+                '(' | '[' | '{' | '【' => depth += 1,
+                ')' | ']' | '}' | '】' => depth = (depth - 1).max(0),
+                _ => {}
+            }
+        }
+        cur.push(word);
+    }
+    out.push(cur.join(" "));
+    out.retain(|p| !p.is_empty());
+    out
+}
+
 fn clean_filename(name: &str) -> String {
     let mut s = name.to_string();
     for ext in [".mp3", ".m4a", ".flac", ".ogg", ".opus", ".wav", ".aac", ".mp4", ".webm"] {
@@ -147,7 +208,9 @@ fn clean_filename(name: &str) -> String {
             s.truncate(s.len() - ext.len());
         }
     }
-    s = s.replace('_', " ").replace(['–', '—'], "-");
+    s = strip_video_ids(&s);
+    // En los títulos de YouTube "|" se guarda como "_": separa partes, no es un espacio.
+    s = s.replace(" _ ", " | ").replace('_', " ").replace(['–', '—'], "-");
     // "01. ", "01 - ", "1-02 "
     let trimmed = s.trim_start();
     let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
@@ -171,41 +234,81 @@ fn clean_filename(name: &str) -> String {
 /// Todas las formas razonables de buscar esta canción, de la más fiable a la menos.
 pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> {
     let mut out: Vec<Query> = Vec::new();
-    let mut push = |title: String, artist: String| {
+    let mut late: Vec<Query> = Vec::new();
+    fn add(list: &mut Vec<Query>, title: String, artist: String) {
         let q = Query { title: title.trim().to_string(), artist: artist.trim().to_string() };
-        if normalize(&q.title).chars().count() >= 2 && !out.contains(&q) {
-            out.push(q);
+        if normalize(&q.title).chars().count() >= 2 && !list.contains(&q) {
+            list.push(q);
         }
-    };
+    }
 
     let artist = tidy(tag_artist, true);
     let artist = match normalize(&artist).as_str() {
         "unknown" | "unknown artist" | "artista desconocido" | "desconocido" => String::new(),
+        n if n.ends_with(" topic") => artist[..artist.len() - " - Topic".len().min(artist.len())].trim().to_string(),
+        _ if is_label(&artist) => String::new(),
         _ => artist,
     };
 
-    let file = clean_filename(filename);
-    for source in [clean_filename(tag_title), file] {
+    for source in [clean_filename(tag_title), clean_filename(filename)] {
         if source.is_empty() {
             continue;
         }
         for everything in [false, true] {
-            let clean = tidy(&source, everything);
-            if let Some((a, b)) = clean.split_once(" - ") {
-                let (a, b) = (tidy(a, everything), tidy(b, everything));
-                push(b.clone(), a.clone()); // "Artista - Título"
-                push(a.clone(), b.clone()); // "Título - Artista"
-                if !artist.is_empty() {
-                    push(a, artist.clone());
-                    push(b, artist.clone());
+            let mut segs: Vec<String> = Vec::new();
+            for part in split_segments(&source) {
+                let part = tidy(&part, everything);
+                if normalize(&part).is_empty() || segs.contains(&part) {
+                    continue;
                 }
-            } else if let Some(i) = clean.to_lowercase().rfind(" by ").filter(|i| clean.is_char_boundary(*i)) {
-                push(clean[..i].to_string(), clean.get(i + 4..).unwrap_or("").to_string());
-                push(clean.clone(), artist.clone());
-            } else {
-                push(clean.clone(), artist.clone());
-                push(clean, String::new());
+                segs.push(part);
             }
+            // Sellos, películas y canales no son el título ni el artista; se dejan para el final.
+            let (bad, mut good): (Vec<String>, Vec<String>) = segs.iter().cloned().partition(|p| is_label(&tidy(p, true)));
+            let bad = if good.is_empty() {
+                good = segs.clone();
+                Vec::new()
+            } else {
+                bad
+            };
+            match good.len() {
+                0 => {}
+                1 => {
+                    let clean = &good[0];
+                    if let Some(i) = clean.to_lowercase().rfind(" by ").filter(|i| clean.is_char_boundary(*i)) {
+                        add(&mut out, clean[..i].to_string(), clean.get(i + 4..).unwrap_or("").to_string());
+                    }
+                    add(&mut out, clean.clone(), artist.clone());
+                    add(&mut out, clean.clone(), String::new());
+                }
+                n => {
+                    let n = n.min(3);
+                    for i in 0..n {
+                        for j in i + 1..n {
+                            add(&mut out, good[j].clone(), good[i].clone()); // "Artista - Título"
+                            add(&mut out, good[i].clone(), good[j].clone()); // "Título - Artista"
+                        }
+                    }
+                    for g in &good[..n] {
+                        if !artist.is_empty() {
+                            add(&mut out, g.clone(), artist.clone());
+                        }
+                    }
+                    // El título solo: lo que sobra puede ser basura ("Full layout"), y entonces
+                    // lo único fiable es el título y la duración.
+                    for g in &good[..n] {
+                        add(&mut late, g.clone(), String::new());
+                    }
+                }
+            }
+            for b in bad {
+                add(&mut late, tidy(&b, true), String::new());
+            }
+        }
+    }
+    for q in late {
+        if !out.contains(&q) {
+            out.push(q);
         }
     }
     // Delante, la forma oficial: es la que entienden los buscadores.
@@ -218,7 +321,7 @@ pub fn queries(tag_title: &str, tag_artist: &str, filename: &str) -> Vec<Query> 
             out.insert(0, q);
         }
     }
-    out.truncate(8);
+    out.truncate(12);
     out
 }
 
@@ -298,7 +401,13 @@ pub fn similarity(a: &str, b: &str) -> f64 {
 
 /// Puntúa un candidato (0..1). Por debajo de `ACCEPT` no se usa solo.
 pub fn score(q: &Query, title: &str, artist: &str, length: Length) -> f64 {
-    let t = similarity(&q.title, title).max(similarity(&q.title, &tidy(title, true)) * 0.99);
+    let mut t = similarity(&q.title, title).max(similarity(&q.title, &tidy(title, true)) * 0.99);
+    // "Zero To Hero - From A Minecraft Movie Soundtrack": cualquier trozo puede ser el título.
+    for part in split_segments(title) {
+        if !is_label(&part) {
+            t = t.max(similarity(&q.title, &tidy(&part, true)) * 0.99);
+        }
+    }
     if t < 0.55 {
         return 0.0;
     }
@@ -323,6 +432,8 @@ pub fn score(q: &Query, title: &str, artist: &str, length: Length) -> f64 {
         Some(a) if a >= 0.6 => t * 0.6 + a * 0.26 + bonus,
         // Artista distinto: solo vale si el título es casi clavado.
         Some(_) => t * 0.6 + bonus - 0.02,
+        // Un título corto y sin artista lo comparten muchas canciones: la duración decide.
+        None if normalize(&q.title).split(' ').count() <= 2 && length == Length::Longer => (t * 0.74 + bonus) * 0.8,
         None => t * 0.74 + bonus,
     }
 }
@@ -403,5 +514,57 @@ mod tests {
         assert!(score(&q, "Columbia", "Quevedo", Length::Cut) >= ACCEPT);
         assert!(score(&q, "Columbia", "Otro Grupo", Length::Longer) < 0.7);
         assert_eq!(score(&q, "Yellow", "Quevedo", Length::Exact), 0.0);
+    }
+
+    #[test]
+    fn youtube_names_with_ids_labels_and_underscores() {
+        let q = queries("", "", "A Minecraft Movie Soundtrack _ Zero to Hero (Official Lyric Video) - BENEE _ WaterTower Music [B-yZJClWmUc].mp3");
+        assert!(has(&q, "Zero to Hero", "BENEE"), "{q:?}");
+        assert!(has(&q, "Zero to Hero", ""), "{q:?}");
+        assert!(q.iter().all(|q| !q.title.contains("B-yZJClWmUc") && !q.artist.contains("B-yZJClWmUc")), "{q:?}");
+        // Las dos formas razonables salen entre las primeras.
+        let top: Vec<_> = q.iter().take(3).collect();
+        assert!(top.iter().any(|q| normalize(&q.title) == "zero to hero"), "{q:?}");
+    }
+
+    #[test]
+    fn game_level_videos_fall_back_to_title_only() {
+        let q = queries("", "", "Random - Full layout (GDGT FFA - R3) [rKYkv1-MDKc].mp3");
+        assert!(has(&q, "Random", ""), "{q:?}");
+        assert!(q.iter().all(|q| !q.title.contains("rKYkv1") && !q.artist.contains("rKYkv1")), "{q:?}");
+        // Con duración parecida, el título solo basta.
+        let only = Query { title: "Random".into(), artist: String::new() };
+        assert!(score(&only, "Random", "Sobrem", Length::Exact) >= ACCEPT);
+        assert!(score(&only, "Random", "Otro", Length::Cut) >= ACCEPT);
+    }
+
+    #[test]
+    fn video_ids_are_told_apart_from_words() {
+        assert!(looks_like_video_id("rKYkv1-MDKc"));
+        assert!(looks_like_video_id("B-yZJClWmUc"));
+        assert!(!looks_like_video_id("Soundtracks"));
+        assert!(!looks_like_video_id("Remastered"));
+        assert!(!looks_like_video_id("Official Video"));
+        assert_eq!(strip_video_ids("Title [Live] [dQw4w9WgXcQ]"), "Title [Live] ");
+    }
+
+    #[test]
+    fn generic_short_titles_need_a_plausible_duration() {
+        let q = Query { title: "Random".into(), artist: String::new() };
+        assert!(score(&q, "Random", "Alguien", Length::Longer) < ACCEPT);
+        let long = Query { title: "Zero to Hero".into(), artist: String::new() };
+        assert!(score(&long, "Zero to Hero", "BENEE", Length::Longer) >= ACCEPT);
+    }
+
+    #[test]
+    fn candidate_titles_with_movie_suffix_match() {
+        let q = Query { title: "Zero to Hero".into(), artist: "BENEE".into() };
+        for t in [
+            "Zero to Hero (From \"A Minecraft Movie\" Soundtrack)",
+            "Zero To Hero - From A Minecraft Movie Soundtrack",
+            "Zero to Hero",
+        ] {
+            assert!(score(&q, t, "BENEE", Length::Exact) >= ACCEPT, "{t}");
+        }
     }
 }

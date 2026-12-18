@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Un "no hay letra" solo se recuerda un día.
 const MISS_TTL: u64 = 24 * 3600;
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Version {
@@ -239,34 +239,39 @@ pub fn search(req: &Request) -> Outcome {
 
     if !s.good() {
         // Búsqueda libre por si título y artista están mezclados.
-        let q = &queries[0];
-        let free = format!("{} {}", q.artist, q.title);
-        s.feed(&queries, duration, providers::lrclib_free(free.trim()));
+        for q in queries.iter().take(3) {
+            let free = format!("{} {}", q.artist, q.title);
+            s.feed(&queries, duration, providers::lrclib_free(free.trim()));
+            if s.good() {
+                break;
+            }
+        }
     }
 
     if !s.good() {
         // Averiguar la canción original y volver a preguntar con sus datos.
-        let q = &queries[0];
-        if let Ok(list) = providers::itunes(format!("{} {}", q.title, q.artist).trim()) {
+        let mut official: Vec<(f64, Query)> = Vec::new();
+        for q in queries.iter().take(3) {
+            let Ok(list) = providers::itunes(format!("{} {}", q.title, q.artist).trim()) else { continue };
             s.answered = true;
-            let mut official: Vec<(f64, Query)> = list
-                .into_iter()
-                .filter_map(|o| {
-                    let score = queries
-                        .iter()
-                        .map(|q| matching::score(q, &o.title, &o.artist, matching::classify(duration, o.duration)))
-                        .fold(0.0, f64::max);
-                    (score >= matching::ACCEPT).then_some((score, Query { title: o.title, artist: o.artist }))
-                })
-                .collect();
-            official.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let official: Vec<Query> = official.into_iter().map(|x| x.1).take(2).collect();
-            if !official.is_empty() {
-                // Los datos oficiales también cuentan para puntuar.
-                let mut all = queries.clone();
-                all.extend(official.clone());
-                s.lrclib(&all, duration, &official);
+            for o in list {
+                let score = queries
+                    .iter()
+                    .map(|q| matching::score(q, &o.title, &o.artist, matching::classify(duration, o.duration)))
+                    .fold(0.0, f64::max);
+                let one = Query { title: o.title, artist: o.artist };
+                if score >= matching::ACCEPT && !official.iter().any(|(_, x)| *x == one) {
+                    official.push((score, one));
+                }
             }
+        }
+        official.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let official: Vec<Query> = official.into_iter().map(|x| x.1).take(3).collect();
+        if !official.is_empty() {
+            // Los datos oficiales también cuentan para puntuar.
+            let mut all = queries.clone();
+            all.extend(official.clone());
+            s.lrclib(&all, duration, &official);
         }
     }
 

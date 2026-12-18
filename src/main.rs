@@ -42,9 +42,22 @@ fn main() -> Result<(), slint::PlatformError> {
     window.window().on_close_requested(move || {
         if !(has_tray && c.close_to_tray()) {
             let _ = slint::quit_event_loop();
+        } else {
+            c.release_memory();
         }
         slint::CloseRequestResponse::HideWindow
     });
+
+    // Escondida en la bandeja, la app devuelve su memoria al sistema.
+    let trimmer = slint::Timer::default();
+    {
+        let weak = window.as_weak();
+        trimmer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(20), move || {
+            if weak.upgrade().is_some_and(|w| !w.window().is_visible()) {
+                ikers_music::platform::trim_memory();
+            }
+        });
+    }
 
     controller.start();
     window.show()?;

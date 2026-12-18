@@ -51,6 +51,21 @@ int main(void)
     n = text_queries("", "", "Coldplay - Yellow cut.mp3", q);
     assert(has(q, n, "Yellow", "Coldplay"));
 
+    n = text_queries("", "", "A Minecraft Movie Soundtrack _ Zero to Hero (Official Lyric Video) - BENEE _ WaterTower Music [B-yZJClWmUc].mp3", q);
+    assert(has(q, n, "Zero to Hero", "BENEE"));
+    assert(has(q, n, "Zero to Hero", ""));
+    for (int i = 0; i < n; i++) assert(!strstr(q[i].title, "B-yZJ") && !strstr(q[i].artist, "B-yZJ"));
+    n = text_queries("", "", "Random - Full layout (GDGT FFA - R3) [rKYkv1-MDKc].mp3", q);
+    assert(has(q, n, "Random", ""));
+    for (int i = 0; i < n; i++) assert(!strstr(q[i].title, "rKYkv1"));
+    Query only = { "Random", "" };
+    assert(text_score(&only, "Random", "Sobrem", 150, 150) >= SCORE_ACCEPT);
+    assert(text_score(&only, "Random", "Sobrem", 100, 150) >= SCORE_ACCEPT); /* recortada */
+    assert(text_score(&only, "Random", "Sobrem", 150, 100) < SCORE_ACCEPT); /* más larga: no vale solo por el título */
+    assert(text_score(&only, "Random", "Alguien", 300, 100) < SCORE_ACCEPT);
+    Query zero = { "Zero to Hero", "BENEE" };
+    assert(text_score(&zero, "Zero To Hero - From A Minecraft Movie Soundtrack", "BENEE", 150, 150) >= SCORE_ACCEPT);
+
     Query c = { "Columbia", "Quevedo" };
     assert(text_score(&c, "Columbia", "Quevedo", 95, 190) >= SCORE_ACCEPT);
     assert(text_score(&c, "Yellow", "Quevedo", 190, 190) == 0);
