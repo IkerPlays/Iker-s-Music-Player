@@ -72,7 +72,7 @@ fn main() -> Result<(), slint::PlatformError> {
             ticks += 1;
             // Escondida, cada 20 s; a la vista, cada minuto y medio (un recorte es barato pero no gratis).
             let hidden = weak.upgrade().is_some_and(|w| !w.window().is_visible());
-            if hidden || ticks % 5 == 0 {
+            if hidden || ticks.is_multiple_of(5) {
                 ikers_music::platform::trim_memory();
             }
         });
