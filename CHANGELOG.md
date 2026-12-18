@@ -1,4 +1,4 @@
-Devbuild 1.1.0-dev.13 (prueba, no se instala sola salvo que actives las devbuilds).
+Versión 1.1.0 (estable): letras mucho mejores, playlists, más animaciones y menos memoria.
 
 - Letras, mucho mejor con descargas de YouTube: se quita el ID `[B-yZJClWmUc]`, `(Official Lyric Video)`, el nombre de la película o el sello (`A Minecraft Movie Soundtrack`, `WaterTower Music`) y el `_` que separa partes. Un archivo como "A Minecraft Movie Soundtrack _ Zero to Hero (Official Lyric Video) - BENEE _ WaterTower Music" ya busca "Zero to Hero" de BENEE.
 - Letras, búsqueda automática más insistente: si lo que sobra del nombre es basura ("Random - Full layout (GDGT FFA - R3)"), prueba también solo el título y decide por la duración. También prueba cada trozo del nombre, la búsqueda libre y iTunes con varias consultas, y acepta títulos del tipo "Zero To Hero - From ... Soundtrack".
