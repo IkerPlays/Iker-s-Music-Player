@@ -8,6 +8,21 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 - Ecualizador, temporizador, favoritas, cola.
 - Actualizaciones: canal estable automático y devbuilds opcionales.
 
+## Atajos de teclado (PC)
+
+| Tecla | Acción |
+|---|---|
+| Espacio | Reproducir / pausar |
+| ← / → | Retroceder / avanzar 5 s |
+| Ctrl + ← / → | Canción anterior / siguiente |
+| ↑ / ↓ | Volumen |
+| M | Silenciar |
+| S / R | Aleatorio / repetir |
+| F | Favorita |
+| L | Abrir la letra |
+| Ctrl + F | Buscar |
+| Esc | Cerrar el panel |
+
 ## Nintendo 3DS
 
 Versión aparte escrita en C (carpeta `3ds/`), en `.3dsx` y `.cia`.
