@@ -200,6 +200,17 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-playlist(newname.text); newname.text = ""; } } }
             }
+            if App.view == 5 && App.group != "": HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: 6px;
+                spacing: 8px;
+                renamer := LineEdit {
+                    placeholder-text: "Nuevo nombre de la playlist";
+                    accepted(t) => { App.rename-playlist(t); self.text = ""; }
+                }
+                VerticalLayout { alignment: center; Chip { text: "Renombrar"; clicked => { App.rename-playlist(renamer.text); renamer.text = ""; } } }
+            }
             if App.view < 6 && !(App.view == 5 && App.group == ""): HorizontalLayout {
                 padding-left: 12px;
                 padding-right: 12px;
@@ -210,6 +221,7 @@ export component AppWindow inherits Window {
                     property <int> request: root.search-request;
                     changed request => { self.focus(); }
                 }
+                if (App.view == 0 || App.view == 1 || App.view == 4 || (App.view == 3 && App.group != "")): VerticalLayout { alignment: center; padding-left: 8px; Chip { text: App.sort-label; clicked => { App.cycle-sort(); } } }
             }
             Rectangle {
                 vertical-stretch: 1;

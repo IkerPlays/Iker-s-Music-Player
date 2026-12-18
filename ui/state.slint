@@ -30,6 +30,9 @@ export global App {
     callback close-group();
     callback play-at(int);
     callback shuffle-all();
+    callback cycle-sort();
+    callback rename-playlist(string);
+    in property <string> sort-label;
     callback favorite(string);
     callback play-next(string);
     callback enqueue(string);

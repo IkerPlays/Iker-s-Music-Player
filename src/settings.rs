@@ -21,6 +21,8 @@ pub struct Settings {
     pub devbuilds: bool,
     pub skipped_version: String,
     pub accent_from_cover: bool,
+    /// 0 = como viene, 1 = título, 2 = artista, 3 = recientes.
+    pub sort_mode: u8,
 }
 
 impl Default for Settings {
@@ -41,6 +43,7 @@ impl Default for Settings {
             devbuilds: false,
             skipped_version: String::new(),
             accent_from_cover: true,
+            sort_mode: 0,
         }
     }
 }
@@ -49,6 +52,7 @@ impl Settings {
     /// Un archivo editado a mano o dañado no debe dejar valores imposibles.
     pub fn sanitized(mut self) -> Self {
         let d = Settings::default();
+        self.sort_mode = self.sort_mode.min(3);
         self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { d.volume };
         for g in &mut self.eq {
             *g = if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 };

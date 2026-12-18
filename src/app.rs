@@ -166,12 +166,21 @@ impl App {
             }
             if view == 2 {
                 self.shown.sort_by_key(|&i| self.tracks[i].track_no);
+            } else {
+                let tracks = &self.tracks;
+                match self.settings.sort_mode {
+                    1 => self.shown.sort_by_cached_key(|&i| matching::normalize(&tracks[i].title)),
+                    2 => self.shown.sort_by_cached_key(|&i| (matching::normalize(&tracks[i].artist), matching::normalize(&tracks[i].title))),
+                    3 => self.shown.sort_by_key(|&i| std::cmp::Reverse(tracks[i].modified)),
+                    _ => {}
+                }
             }
         }
 
         let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Playlists", "Ajustes"][view.clamp(0, 6) as usize];
         g.set_heading(if self.group.is_empty() { title.into() } else { self.group.as_str().into() });
         g.set_group(self.group.as_str().into());
+        g.set_sort_label(["Orden: original", "Orden: título", "Orden: artista", "Orden: recientes"][self.settings.sort_mode.min(3) as usize].into());
         g.set_count(match view {
             6 => "".into(),
             5 if !groups.is_empty() => format!("{} playlists", groups.len()).into(),
@@ -381,11 +390,11 @@ impl App {
                 std::thread::sleep(std::time::Duration::from_secs(15));
                 outcome = run();
             }
-            // Último recurso: si no hay letra o la coincidencia es floja, reconocer la canción
+            // Si no hay letra, la coincidencia es floja o hay varias canciones con ese título, reconocer la canción
             // por cómo suena y buscar con el nombre verdadero.
             let weak = match &outcome {
                 lyrics::Outcome::NotFound => true,
-                lyrics::Outcome::Found(l) => l.versions.first().is_none_or(|v| v.score < 0.8),
+                lyrics::Outcome::Found(l) => l.versions.first().is_none_or(|v| v.score < 0.8) || l.ambiguous(),
                 lyrics::Outcome::Offline => false,
             };
             if weak && manual.is_none() && !acoustid.is_empty() {
@@ -894,6 +903,22 @@ impl Controller {
             a.group.clear();
             a.playlists_changed();
         });
+        on!(on_rename_playlist, |a, name: SharedString| {
+            let name: String = name.trim().chars().take(60).collect();
+            let group = a.group.clone();
+            if name.is_empty() || name == group {
+                return;
+            }
+            if a.session.playlists.iter().any(|p| p.name != group && p.name.eq_ignore_ascii_case(&name)) {
+                a.toast("Ya hay una playlist con ese nombre");
+                return;
+            }
+            if let Some(list) = a.session.playlists.iter_mut().find(|p| p.name == group) {
+                list.name = name.clone();
+                a.group = name;
+                a.playlists_changed();
+            }
+        });
         on!(on_playlist_remove, |a, row: i32| {
             let Some(key) = a.shown.get(row as usize).map(|&i| a.tracks[i].key()) else { return };
             let group = a.group.clone();
@@ -939,6 +964,11 @@ impl Controller {
                     w.global::<ui::App>().set_open(true);
                 }
             }
+        });
+        on!(on_cycle_sort, |a| {
+            a.settings.sort_mode = (a.settings.sort_mode + 1) % 4;
+            a.refresh_list();
+            a.save_settings();
         });
         on!(on_shuffle_all, |a| {
             if !a.shown.is_empty() {
