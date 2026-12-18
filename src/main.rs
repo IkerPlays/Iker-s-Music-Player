@@ -10,6 +10,21 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let Some(instance) = single_instance() else { return Ok(()) };
     let data = Platform::data_dir();
+    // Sin consola (Windows), un fallo no deja rastro: se apunta en errores.log para poder revisarlo.
+    {
+        let log = data.join("errores.log");
+        if std::fs::metadata(&log).is_ok_and(|m| m.len() > 200_000) {
+            let _ = std::fs::remove_file(&log);
+        }
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+                let _ = writeln!(f, "[{}] v{} {info}", std::time::UNIX_EPOCH.elapsed().map(|d| d.as_secs()).unwrap_or(0), ikers_music::updater::CURRENT);
+            }
+            previous(info);
+        }));
+    }
     let session = ikers_music::settings::load(&data.join("sesion.json"));
     let settings: ikers_music::settings::Settings = ikers_music::settings::load(&data.join("ajustes.json"));
     // Por software se gasta mucha menos memoria y nada de GPU.
