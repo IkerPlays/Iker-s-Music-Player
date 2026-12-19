@@ -85,6 +85,8 @@ struct App {
     ds: Option<ds::Handle>,
     /// Cliente ligero de descargas (Android, o PC usando el servidor de otra persona).
     remote: Option<ds::Remote>,
+    /// Dirección y clave con las que se creó el cliente; si cambian en Ajustes se crea otro.
+    remote_sig: String,
     /// Descargas del servidor ya en disco, a la espera de que el escaneo las vea.
     ds_queue: Vec<importer::Imported>,
     pub quit: bool,
@@ -661,8 +663,12 @@ impl App {
     /// El cliente ligero, creado la primera vez que hace falta (con la dirección y la clave de Ajustes).
     fn ds_remote(&mut self) -> Option<&ds::Remote> {
         self.ds_sync_settings();
-        if self.remote.as_ref().is_some_and(ds::Remote::finished) {
-            self.remote = None;
+        let sig = format!("{}\n{}", self.settings.ds_netlify_url, self.settings.ds_api_key);
+        if self.remote.as_ref().is_some_and(ds::Remote::finished) || self.remote_sig != sig {
+            // Cerrar el cliente viejo puede tardar (espera a su descarga): se hace aparte para no parar la interfaz.
+            if let Some(old) = self.remote.take() {
+                std::thread::spawn(move || drop(old));
+            }
         }
         if self.remote.is_none() {
             #[cfg(target_os = "android")]
@@ -684,7 +690,10 @@ impl App {
                 }
             });
             match ds::Remote::start(cfg, emit) {
-                Ok(r) => self.remote = Some(r),
+                Ok(r) => {
+                    self.remote = Some(r);
+                    self.remote_sig = sig;
+                }
                 Err(e) => {
                     self.ds_message(&e);
                     return None;
@@ -1414,6 +1423,7 @@ impl Controller {
             ds: None,
             ds_queue: Vec::new(),
             remote: None,
+            remote_sig: String::new(),
             quit: false,
         };
         app.last_volumes = app.platform.volumes_signature();
@@ -1876,6 +1886,7 @@ impl Controller {
         let mut a = self.inner.borrow_mut();
         // Cerrar la app apaga el servidor de descargas de forma ordenada: no queda ningún proceso.
         a.ds = None;
+        a.remote = None;
         a.save_session();
         a.save_settings();
         // Versión estable ya descargada: se instala al salir, sin molestar.

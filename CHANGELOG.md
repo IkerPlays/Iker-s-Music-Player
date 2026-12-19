@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Descargas (Android y PC): si cambias la dirección de Netlify o la API key en Ajustes, el cliente usa los datos nuevos enseguida, sin reiniciar la app.
 
 - 3DS: el buscador de canciones también encuentra las palabras en cualquier orden y busca en título, artista y ruta a la vez.
 
