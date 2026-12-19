@@ -977,14 +977,34 @@ def make_handler(bridge: Bridge):
             except (OSError, ValueError):
                 return self.send_json(404, {"error": "Archivo no encontrado"})
             size = real.stat().st_size
-            self.send_response(200)
+            start, end = 0, size - 1
+            partial = False
+            m = re.fullmatch(r"bytes=(\d+)-(\d*)", (self.headers.get("Range") or "").strip())
+            if m:  # trozos: el cliente baja el MP3 por partes y reanuda si la red se corta
+                start = int(m.group(1))
+                if start >= size:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+                partial = True
+            length = end - start + 1
+            self.send_response(206 if partial else 200)
             self.send_header("Content-Type", "audio/mpeg")
-            self.send_header("Content-Length", str(size))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(length))
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.request.quote(real.name))
             self.end_headers()
             with open(real, "rb") as fh:  # en trozos: nunca se carga el MP3 entero en memoria
-                while chunk := fh.read(64 * 1024):
+                fh.seek(start)
+                left = length
+                while left > 0 and (chunk := fh.read(min(64 * 1024, left))):
                     self.wfile.write(chunk)
+                    left -= len(chunk)
 
     return Handler
 

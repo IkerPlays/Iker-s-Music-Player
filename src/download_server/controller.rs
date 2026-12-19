@@ -376,6 +376,7 @@ async fn shut_down_with(s: &mut Session, bridge: Option<Bridge>, local: Option<A
 pub fn fetch_job_files(netlify: &Netlify, job: &JobView, out_root: &Path, cancel: &AtomicBool) -> Result<Imported, String> {
     let base = PathBuf::from(&job.path);
     let mut files = Vec::new();
+    let mut first_error: Option<String> = None;
     for f in &job.files {
         if cancel.load(Ordering::Relaxed) {
             return Err("Cancelado.".into());
@@ -387,11 +388,24 @@ pub fn fetch_job_files(netlify: &Netlify, job: &JobView, out_root: &Path, cancel
             continue;
         }
         let dest = out_root.join(importer::safe_name(&job.name)).join(&rel);
-        netlify.download_file(&job.id, f.index, &dest, FILE_LIMIT).map_err(|e| e.to_string())?;
-        files.push(dest);
+        match netlify.download_file(&job.id, f.index, &dest, FILE_LIMIT) {
+            Ok(_) => files.push(dest),
+            // Clave mala o servidor apagado: seguir no sirve de nada.
+            Err(e @ (ApiError::Http(401, _) | ApiError::Offline)) => {
+                if files.is_empty() {
+                    return Err(e.to_string());
+                }
+                first_error.get_or_insert_with(|| e.to_string());
+                break;
+            }
+            // Una canción que no baja (tras sus reintentos) no tumba la playlist entera.
+            Err(e) => {
+                first_error.get_or_insert_with(|| e.to_string());
+            }
+        }
     }
     if files.is_empty() {
-        return Err("El trabajo terminó sin canciones.".into());
+        return Err(first_error.unwrap_or_else(|| "El trabajo terminó sin canciones.".into()));
     }
     Ok(Imported { name: job.name.clone(), total: files.len(), files })
 }
@@ -417,6 +431,29 @@ mod tests {
         for bad in ["", "../x.mp3", "/etc/passwd", "a/../../x", "C:/x.mp3", "a/./b"] {
             assert!(safe_rel(bad).is_none() || bad == "a/./b", "{bad}");
         }
+    }
+
+    #[test]
+    fn one_failing_song_does_not_sink_the_playlist() {
+        use super::super::models::FileView;
+        let (url, _) = serve(|req| {
+            if req.ends_with("index=1") {
+                (404, "application/json".into(), br#"{"error":"Archivo no encontrado"}"#.to_vec())
+            } else {
+                (200, "audio/mpeg".into(), vec![1u8; 1000])
+            }
+        });
+        let n = Netlify::new(&url, "k-aaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap().with_retry_pause(Duration::from_millis(1));
+        let files: Vec<FileView> = (0..3).map(|i| FileView { index: i, name: format!("{i}.mp3"), rel: format!("{i}.mp3"), size: 1000 }).collect();
+        let job = JobView { id: "0123456789abcdef".into(), name: "Lista".into(), files, ..Default::default() };
+        let dir = std::env::temp_dir().join(format!("ds-partial-{}", std::process::id()));
+        let got = fetch_job_files(&n, &job, &dir, &AtomicBool::new(false)).unwrap();
+        assert_eq!(got.files.len(), 2, "se guardan las que sí bajaron");
+        assert!(got.files.iter().all(|f| f.is_file()));
+        // Si no baja ninguna, sí es un error
+        let none = JobView { files: vec![FileView { index: 1, name: "x.mp3".into(), rel: "x.mp3".into(), size: 1 }], ..job.clone() };
+        assert!(fetch_job_files(&n, &none, &dir, &AtomicBool::new(false)).unwrap_err().contains("no encontrado"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

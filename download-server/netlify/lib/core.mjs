@@ -85,10 +85,11 @@ export function createApi(deps) {
 
   const readState = async () => (await store.get(STATE_KEY)) ?? { status: "offline" };
 
-  async function bridge(state, method, pathWithQuery, body, { timeout = BRIDGE_TIMEOUT_MS } = {}) {
+  async function bridge(state, method, pathWithQuery, body, { timeout = BRIDGE_TIMEOUT_MS, range } = {}) {
     const raw = body === undefined ? "" : JSON.stringify(body);
     const headers = { ...sign(secret(), method, pathWithQuery, raw), "User-Agent": "ikers-netlify-api" };
     if (raw) headers["Content-Type"] = "application/json";
+    if (range) headers.Range = range;
     return doFetch(state.url + pathWithQuery, { method, headers, body: raw || undefined, signal: AbortSignal.timeout(timeout), redirect: "error" });
   }
 
@@ -111,7 +112,7 @@ export function createApi(deps) {
   }
 
   /** Reenvía una petición al PC. Devuelve Response lista para el cliente. */
-  async function forward(method, pathWithQuery, body, { stream = false } = {}) {
+  async function forward(method, pathWithQuery, body, { stream = false, range } = {}) {
     const state = await readState();
     if (state.status !== "online" || !state.url) return json(503, OFFLINE_BODY);
     let res;
@@ -120,7 +121,7 @@ export function createApi(deps) {
     for (let i = 0; i < attempts; i++) {
       failure = "";
       try {
-        res = await bridge(state, method, pathWithQuery, body, { timeout: stream ? 25000 : BRIDGE_TIMEOUT_MS });
+        res = await bridge(state, method, pathWithQuery, body, { timeout: stream ? 25000 : BRIDGE_TIMEOUT_MS, range });
       } catch {
         failure = "unreachable";
         continue;
@@ -135,7 +136,7 @@ export function createApi(deps) {
     await noteSuccess(state);
     if (stream && res.ok) {
       const headers = { "Cache-Control": "no-store" };
-      for (const h of ["content-type", "content-length", "content-disposition"]) if (res.headers.get(h)) headers[h] = res.headers.get(h);
+      for (const h of ["content-type", "content-length", "content-disposition", "content-range", "accept-ranges"]) if (res.headers.get(h)) headers[h] = res.headers.get(h);
       return new Response(res.body, { status: res.status, headers }); // en streaming: el MP3 no se carga entero en memoria
     }
     const text = await res.text();
@@ -219,7 +220,10 @@ export function createApi(deps) {
           if (method !== "GET") return json(405, { error: "Método no permitido" });
           const index = url.searchParams.get("index") ?? "0";
           if (!/^\d{1,5}$/.test(index)) return json(400, { error: "index no válido" });
-          return forward("GET", `/bridge/jobs/${id}/file?index=${index}`, undefined, { stream: true });
+          // Range (trozos de 1 MiB): el cliente reanuda tras un corte y ninguna petición dura de más.
+          const range = req.headers.get("range");
+          if (range && !/^bytes=\d{1,12}-\d{0,12}$/.test(range.trim())) return json(400, { error: "Range no válido" });
+          return forward("GET", `/bridge/jobs/${id}/file?index=${index}`, undefined, { stream: true, range: range?.trim() });
         }
         if (method === "GET") return forward("GET", `/bridge/jobs/${id}`);
         if (method === "DELETE") return forward("DELETE", `/bridge/jobs/${id}`);

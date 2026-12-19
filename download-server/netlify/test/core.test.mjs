@@ -95,6 +95,17 @@ test("un 404 del PC (trabajo inexistente) no apaga el estado", async () => {
   assert.equal(mem.get("server").status, "online");
 });
 
+test("fichero: Range se reenvía al PC y el 206 vuelve con su Content-Range", async () => {
+  let sent = null;
+  const { api } = make({ state: online, fetchImpl: async (_u, init) => { sent = init.headers.Range; return new Response("abc", { status: 206, headers: { "content-type": "audio/mpeg", "content-length": "3", "content-range": "bytes 0-2/10" } }); } });
+  const r = await api(req("/api/jobs/0123456789abcdef/file?index=0", { headers: { Range: "bytes=0-2" } }));
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get("content-range"), "bytes 0-2/10");
+  assert.equal(sent, "bytes=0-2");
+  const bad = await api(req("/api/jobs/0123456789abcdef/file?index=0", { headers: { Range: "bytes=abc" } }));
+  assert.equal(bad.status, 400);
+});
+
 test("fichero: se reenvía en streaming con sus cabeceras", async () => {
   const { api, calls } = make({ state: online, fetchImpl: async () => new Response("MP3DATA", { status: 200, headers: { "content-type": "audio/mpeg", "content-length": "7" } }) });
   const r = await api(req("/api/jobs/0123456789abcdef/file?index=3"));

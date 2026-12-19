@@ -1,4 +1,9 @@
-Devbuild 1.2.0-dev.15 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.16 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Descargas desde el servidor: los archivos se bajan por trozos de 1 MB (cabecera Range). Cada trozo se reintenta hasta 5 veces y, si la red se corta a mitad, la canción continúa donde iba en vez de fallar («Software caused connection abort», «Peer disconnected»). Los GET de seguimiento se reintentan una vez.
+- Si alguna canción de una playlist no baja ni con reintentos, se guardan las demás y la app dice cuántas faltan; antes una sola canción fallida cancelaba toda la playlist.
+- Los mensajes de red dicen «Se cortó la conexión con el servidor (…)».
+- Paquete de herramientas nuevo (importer-8) y API de Netlify con soporte de Range: pulsa «Actualizar herramientas» en Importar playlist.
 
 - API de Netlify: un fallo suelto del túnel (timeout o 502 puntual) ya no marca el servidor como apagado; hace falta una racha de 4 fallos seguidos, y las lecturas (GET) se reintentan una vez. Antes, un solo fallo dejaba la API en «offline» aunque tu PC siguiera encendido.
 

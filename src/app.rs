@@ -846,6 +846,10 @@ impl App {
             }
             ds::Event::Imported { job, result } => match result {
                 Ok(imp) => {
+                    if imp.files.len() < job.files.len() {
+                        let missing = job.files.len() - imp.files.len();
+                        self.ds_message(&format!("«{}»: se bajaron {} de {}; {missing} fallaron por la conexión. Vuelve a pulsar «Bajar enlace» para completar.", job.name, imp.files.len(), job.files.len()));
+                    }
                     if self.import.pending.is_none() {
                         self.import.pending = Some((imp, 0));
                         self.scan();

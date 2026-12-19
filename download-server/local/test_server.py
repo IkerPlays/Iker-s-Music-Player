@@ -140,6 +140,11 @@ esac''')
         self.assertEqual((code, data), (200, b"defgh"))
         self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=9")[0], 404)
         self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=../../etc/passwd")[0], 404)
+        # Trozos (Range): el cliente baja por partes y reanuda tras un corte
+        self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=1-3"}), (206, b"efg"))
+        self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=3-"}), (206, b"gh"))
+        self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=0-1048575"}), (206, b"defgh"))
+        self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=9-"})[0], 416)
 
     def test_youtube_job_keeps_m3u_order(self):
         _, job = self.call("POST", "/bridge/jobs", {"engine": "youtube-music", "url": YT})
