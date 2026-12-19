@@ -46,6 +46,10 @@ jobs:
         run: |
           set +e +o pipefail; cargo test --lib 2>&1 | tee log.txt; r=${PIPESTATUS[0]}; [ $r = 0 ] || echo "::error::$(grep -v 'cargo:' log.txt | tail -n 45 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; exit $r
         shell: bash
+      - name: Servidor de descargas (puente Python)
+        run: cd download-server/local && python3 -m unittest -v
+      - name: Servidor de descargas (API de Netlify)
+        run: cd download-server/netlify && node --test test/*.test.mjs
       - name: Letras con los servicios reales
         continue-on-error: true
         run: cargo run --example probe

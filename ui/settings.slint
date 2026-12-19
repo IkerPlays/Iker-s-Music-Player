@@ -1,7 +1,7 @@
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { IconButton, Chip, Toggle, Bar } from "widgets.slint";
-import { App } from "state.slint";
+import { App, DsJob } from "state.slint";
 
 component Card inherits Rectangle {
     in property <string> title;
@@ -13,6 +13,36 @@ component Card inherits Rectangle {
         Text { text: root.title; color: Theme.accent.brighter(0.6); font-size: 13px; font-weight: 700; }
         @children
     }
+}
+
+
+component Dot inherits Rectangle {
+    in property <int> phase;
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+    background: phase == 2 ? #3ecf6a : phase == 0 ? #e5484d : #f5c542;
+}
+
+component BigButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 40px;
+    border-radius: 20px;
+    background: !enabled ? #ffffff10 : area.has-hover ? tint.brighter(0.2) : tint;
+    opacity: enabled ? 1 : 0.45;
+    Text { text: root.text; color: white; font-size: 13px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component Row2 inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+    Text { text: root.label; color: Theme.dim; font-size: 12px; width: 96px; }
+    Text { text: root.value; color: Theme.text; font-size: 12px; overflow: elide; horizontal-stretch: 1; }
 }
 
 export component SettingsView inherits ScrollView {
@@ -30,6 +60,60 @@ export component SettingsView inherits ScrollView {
             }
             HorizontalLayout { alignment: start; Chip { text: "Añadir carpeta"; active: true; clicked => { App.add-folder(); } } }
             Text { text: "Las memorias USB aparecen solas al conectarlas."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+        }
+
+        if !App.android: Card {
+            title: "SERVIDOR DE DESCARGAS";
+            HorizontalLayout {
+                spacing: 8px;
+                Dot { phase: App.ds-phase; y: 6px; }
+                Text {
+                    text: App.ds-phase == 2 ? "ENCENDIDO" : App.ds-phase == 1 ? "ARRANCANDO…" : App.ds-phase == 3 ? "APAGANDO…" : "APAGADO";
+                    color: Theme.text; font-size: 15px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 1;
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                BigButton { text: "INICIAR SERVIDOR"; tint: #1f9d55; enabled: App.ds-phase == 0; clicked => { App.ds-start(); } }
+                BigButton { text: "DETENER SERVIDOR"; tint: #c0392b; enabled: App.ds-phase == 1 || App.ds-phase == 2; clicked => { App.ds-stop(); } }
+            }
+            if App.ds-message != "": Text { text: App.ds-message; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+            if App.ds-phase != 0: VerticalLayout {
+                spacing: 3px;
+                Row2 { label: "Túnel"; value: App.ds-tunnel; }
+                Row2 { label: "spotDL"; value: App.ds-spotdl; }
+                Row2 { label: "Yubal"; value: App.ds-yubal; }
+                Row2 { label: "FFmpeg"; value: App.ds-ffmpeg; }
+                Row2 { label: "Descargas"; value: App.ds-active + " activas · " + App.ds-pending + " en cola"; }
+                Row2 { label: "Encendido"; value: App.ds-uptime; }
+                Row2 { label: "API pública"; value: App.ds-public-url; }
+            }
+            if App.ds-phase == 2: VerticalLayout {
+                spacing: 6px;
+                Text { text: "Dirección de la playlist (Spotify o YouTube Music)"; color: Theme.dim; font-size: 12px; }
+                link := LineEdit { placeholder-text: "https://open.spotify.com/playlist/…"; }
+                HorizontalLayout { alignment: start; Chip { text: "Descargar y añadir a la biblioteca"; active: true; clicked => { App.ds-submit(link.text); link.text = ""; } } }
+            }
+            for job[i] in App.ds-jobs: VerticalLayout {
+                spacing: 3px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: job.name; color: Theme.text; font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+                    Text { text: job.status; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
+                    if job.active: IconButton { icon: Icons.close; size: 26px; glyph: 12px; clicked => { App.ds-cancel(job.id); } }
+                }
+                Rectangle {
+                    height: 4px; border-radius: 2px; background: #ffffff18;
+                    Rectangle { x: 0; width: parent.width * clamp(job.progress, 0, 1); height: parent.height; border-radius: 2px; background: Theme.accent; }
+                }
+                Text { text: job.detail; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+            }
+            Text { text: "Conexión (con el servidor apagado)"; color: Theme.dim; font-size: 12px; }
+            LineEdit { placeholder-text: "https://tu-sitio.netlify.app"; text <=> App.ds-netlify-url; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
+            LineEdit { placeholder-text: "API key"; input-type: password; text <=> App.ds-api-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
+            LineEdit { placeholder-text: "Secreto del puente (BRIDGE_SECRET)"; input-type: password; text <=> App.ds-bridge-secret; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
+            LineEdit { placeholder-text: "Clave de registro (REGISTER_KEY)"; input-type: password; text <=> App.ds-register-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
+            Text { text: "Tu ordenador solo ofrece el servicio mientras esté encendido aquí. Al detenerlo o cerrar la app queda desconectado del todo y nada se reconecta solo."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
         }
 
         Card {

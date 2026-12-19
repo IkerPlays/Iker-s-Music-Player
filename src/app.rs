@@ -2,6 +2,7 @@
 
 use crate::core::queue::Repeat;
 use crate::core::{lrc, matching};
+use crate::download_server as ds;
 use crate::importer;
 use crate::library::{self, Track};
 use crate::lyrics::{self, Lyrics};
@@ -31,6 +32,7 @@ enum Msg {
     ImportTools(Result<(), String>),
     ImportUpdate(importer::Update),
     ImportDone(Result<importer::Imported, String>),
+    Ds(ds::Event),
 }
 
 /// Importación de una playlist en marcha o a medio terminar.
@@ -79,6 +81,10 @@ struct App {
     restored: bool,
     cover_for: Option<String>,
     import: Import,
+    /// Servidor de descargas: solo existe mientras está encendido (o arrancando/apagándose).
+    ds: Option<ds::Handle>,
+    /// Descargas del servidor ya en disco, a la espera de que el escaneo las vea.
+    ds_queue: Vec<importer::Imported>,
     pub quit: bool,
 }
 
@@ -558,6 +564,148 @@ impl App {
         });
     }
 
+    // ───────────── Servidor de descargas ─────────────
+
+    fn ds_credentials(&self) -> ds::models::Credentials {
+        let s = &self.settings;
+        ds::models::Credentials { netlify_url: s.ds_netlify_url.clone(), api_key: s.ds_api_key.clone(), bridge_secret: s.ds_bridge_secret.clone(), register_key: s.ds_register_key.clone() }
+    }
+
+    fn ds_message(&self, text: &str) {
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_ds_message(text.into());
+        }
+    }
+
+    fn ds_start(&mut self) {
+        if self.ds.as_ref().is_some_and(|h| !h.finished()) {
+            return;
+        }
+        if importer::Tools::platform().is_none() {
+            return self.ds_message("El servidor de descargas solo funciona en Windows y Linux de 64 bits.");
+        }
+        self.ds = None;
+        let cookies = Some(self.settings.import_cookies.clone()).filter(|c| !c.is_empty()).map(PathBuf::from).filter(|p| p.is_file());
+        let cfg = ds::Config {
+            creds: self.ds_credentials(),
+            tools_dir: self.import_tools().dir().to_path_buf(),
+            out_root: self.import_root(),
+            cookies,
+            max_jobs: 2,
+            extra_env: Vec::new(),
+            launch: None,
+        };
+        let tx = std::sync::Mutex::new(self.tx.clone());
+        let emit: Arc<dyn Fn(ds::Event) + Send + Sync> = Arc::new(move |e| {
+            if let Ok(tx) = tx.lock() {
+                let _ = tx.send(Msg::Ds(e));
+            }
+        });
+        match ds::Handle::start(cfg, emit) {
+            Ok(h) => {
+                self.ds = Some(h);
+                self.ds_message("Arrancando: puente local, túnel y comprobación con Netlify…");
+            }
+            Err(e) => self.ds_message(&e),
+        }
+    }
+
+    fn ds_event(&mut self, e: ds::Event) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        match e {
+            ds::Event::Phase { phase, error } => {
+                g.set_ds_phase(phase.code());
+                match phase {
+                    ds::Phase::Starting => self.ds_message("Arrancando: puente local, túnel y comprobación con Netlify…"),
+                    ds::Phase::Online => self.ds_message("Servidor encendido. Ya puedes pegar una playlist."),
+                    ds::Phase::Stopping => self.ds_message("Apagando: cancelando trabajos, cerrando el túnel y el puente…"),
+                    ds::Phase::Offline => {
+                        // Apagado del todo: ni proceso, ni hilo, ni estado que consultar.
+                        self.ds = None;
+                        g.set_ds_tunnel("".into());
+                        g.set_ds_spotdl("".into());
+                        g.set_ds_yubal("".into());
+                        g.set_ds_ffmpeg("".into());
+                        g.set_ds_uptime("".into());
+                        g.set_ds_public_url("".into());
+                        g.set_ds_active(0);
+                        g.set_ds_pending(0);
+                        g.set_ds_jobs(ModelRc::new(VecModel::from(Vec::<ui::DsJob>::new())));
+                        self.ds_message(&error.unwrap_or_else(|| "Servidor apagado. Tu ordenador no ofrece nada.".into()));
+                    }
+                }
+            }
+            ds::Event::Status { local, uptime } => {
+                let tool = |n: &str| match local.tools.get(n).map(String::as_str) {
+                    Some("ok") => "disponible".to_string(),
+                    Some("missing") => "falta".to_string(),
+                    Some(other) => other.to_string(),
+                    None => "—".to_string(),
+                };
+                let tunnel = match local.tunnel.state.as_str() {
+                    "running" => "conectado",
+                    "starting" => "abriéndose",
+                    "disabled" => "desactivado",
+                    _ => "cerrado",
+                };
+                g.set_ds_tunnel(tunnel.into());
+                g.set_ds_spotdl(tool("spotdl").into());
+                g.set_ds_yubal(tool("yubal").into());
+                g.set_ds_ffmpeg(tool("ffmpeg").into());
+                g.set_ds_active(local.active as i32);
+                g.set_ds_pending(local.pending as i32);
+                g.set_ds_uptime(uptime.map(ds::state::format_uptime).unwrap_or_default().into());
+                g.set_ds_public_url(local.public_url.as_str().into());
+            }
+            ds::Event::Jobs(jobs) => {
+                let rows: Vec<ui::DsJob> = jobs
+                    .iter()
+                    .map(|j| {
+                        let status = match j.status.as_str() {
+                            "QUEUED" => "EN COLA",
+                            "PROCESSING" => "DESCARGANDO",
+                            "COMPLETED" => "LISTA",
+                            "FAILED" => "FALLÓ",
+                            "CANCELLED" => "CANCELADA",
+                            o => o,
+                        };
+                        let detail = match (&j.error, j.status.as_str()) {
+                            (Some(e), _) => e.clone(),
+                            (None, "COMPLETED") => format!("{} descargadas", j.processed),
+                            _ if j.total > 0 => format!("{} de {} · {} pendientes", j.processed, j.total, j.pending),
+                            _ => "Leyendo la playlist…".into(),
+                        };
+                        ui::DsJob {
+                            id: j.id.as_str().into(),
+                            name: if j.name.is_empty() { j.url.as_str().into() } else { j.name.as_str().into() },
+                            status: status.into(),
+                            detail: detail.into(),
+                            progress: j.progress as f32 / 100.0,
+                            active: !j.finished(),
+                        }
+                    })
+                    .collect();
+                g.set_ds_jobs(ModelRc::new(VecModel::from(rows)));
+            }
+            ds::Event::Imported { job, result } => match result {
+                Ok(imp) => {
+                    if self.import.pending.is_none() {
+                        self.import.pending = Some((imp, 0));
+                        self.scan();
+                    } else {
+                        self.ds_queue.push(imp);
+                    }
+                }
+                Err(e) => {
+                    self.ds_message(&format!("«{}»: {e}", job.name));
+                    self.toast("No se pudo importar la descarga");
+                }
+            },
+            ds::Event::Note(n) => self.ds_message(&n),
+        }
+    }
+
     /// Cuando el escaneo ya ve los archivos descargados, crea la playlist con su orden.
     fn finish_import(&mut self) {
         let Some((imp, tries)) = self.import.pending.take() else { return };
@@ -706,6 +854,10 @@ impl App {
         g.set_lyrica_url(s.lyrica_url.as_str().into());
         g.set_acoustid_key(s.acoustid_key.as_str().into());
         g.set_import_cookies(s.import_cookies.as_str().into());
+        g.set_ds_netlify_url(s.ds_netlify_url.as_str().into());
+        g.set_ds_api_key(s.ds_api_key.as_str().into());
+        g.set_ds_bridge_secret(s.ds_bridge_secret.as_str().into());
+        g.set_ds_register_key(s.ds_register_key.as_str().into());
         let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
         g.set_playlist_names(ModelRc::new(VecModel::from(names)));
         g.set_karaoke(s.karaoke);
@@ -757,6 +909,7 @@ impl App {
                 }
                 importer::Update::Log(l) => g.set_import_log(l.chars().take(140).collect::<String>().into()),
             },
+            Msg::Ds(e) => self.ds_event(e),
             Msg::ImportDone(r) => {
                 self.import.busy = false;
                 g.set_import_busy(false);
@@ -777,6 +930,12 @@ impl App {
                 settings::save(&self.path("biblioteca.json"), &local);
                 self.set_library(t);
                 self.finish_import();
+                if self.import.pending.is_none() {
+                    if let Some(next) = self.ds_queue.pop() {
+                        self.import.pending = Some((next, 0));
+                        self.scan();
+                    }
+                }
             }
             Msg::Art(id, art) => {
                 if self.current.as_ref() != Some(&id) {
@@ -1074,6 +1233,8 @@ impl Controller {
             restored: false,
             cover_for: None,
             import: Import { cancel: Arc::new(AtomicBool::new(false)), busy: false, pending: None },
+            ds: None,
+            ds_queue: Vec::new(),
             quit: false,
         };
         app.last_volumes = app.platform.volumes_signature();
@@ -1349,6 +1510,45 @@ impl Controller {
             }
         });
         on!(on_import_start, |a, url: SharedString| { a.start_import(&url); });
+        on!(on_ds_changed, |a| {
+            if let Some(w) = a.window.upgrade() {
+                let g = w.global::<ui::App>();
+                if a.ds.is_none() {
+                    a.settings.ds_netlify_url = g.get_ds_netlify_url().trim().to_string();
+                    a.settings.ds_api_key = g.get_ds_api_key().trim().to_string();
+                    a.settings.ds_bridge_secret = g.get_ds_bridge_secret().trim().to_string();
+                    a.settings.ds_register_key = g.get_ds_register_key().trim().to_string();
+                    a.save_settings();
+                }
+            }
+        });
+        on!(on_ds_start, |a| {
+            // Lo escrito en las cajas se guarda al pulsar START, aunque no se haya dado a Intro.
+            if let Some(w) = a.window.upgrade() {
+                let g = w.global::<ui::App>();
+                a.settings.ds_netlify_url = g.get_ds_netlify_url().trim().to_string();
+                a.settings.ds_api_key = g.get_ds_api_key().trim().to_string();
+                a.settings.ds_bridge_secret = g.get_ds_bridge_secret().trim().to_string();
+                a.settings.ds_register_key = g.get_ds_register_key().trim().to_string();
+                a.save_settings();
+            }
+            a.ds_start();
+        });
+        on!(on_ds_stop, |a| {
+            if let Some(h) = &a.ds {
+                h.stop();
+            }
+        });
+        on!(on_ds_submit, |a, url: SharedString| {
+            if let Some(h) = &a.ds {
+                h.submit(url.trim());
+            }
+        });
+        on!(on_ds_cancel, |a, id: SharedString| {
+            if let Some(h) = &a.ds {
+                h.cancel(&id);
+            }
+        });
         on!(on_import_cancel, |a| { a.import.cancel.store(true, Ordering::Relaxed); });
         on!(on_import_install, |a| {
             let Some(w) = a.window.upgrade() else { return };
@@ -1482,6 +1682,8 @@ impl Controller {
 
     pub fn shutdown(&self) {
         let mut a = self.inner.borrow_mut();
+        // Cerrar la app apaga el servidor de descargas de forma ordenada: no queda ningún proceso.
+        a.ds = None;
         a.save_session();
         a.save_settings();
         // Versión estable ya descargada: se instala al salir, sin molestar.

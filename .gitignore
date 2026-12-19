@@ -6,3 +6,5 @@ build/
 local.properties
 *.apk
 jniLibs/
+__pycache__/
+node_modules/

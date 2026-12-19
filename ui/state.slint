@@ -13,6 +13,15 @@ export struct GroupRow {
     detail: string,
 }
 
+export struct DsJob {
+    id: string,
+    name: string,
+    status: string,
+    detail: string,
+    progress: float,
+    active: bool,
+}
+
 // Puente con Rust: propiedades que él rellena y acciones que él atiende.
 export global App {
     in-out property <int> view: 0;
@@ -142,6 +151,28 @@ export global App {
     callback check-update();
     callback install-update();
     callback skip-update();
+
+    // Servidor de descargas (solo PC). ds-phase: 0 apagado, 1 arrancando, 2 encendido, 3 apagándose.
+    in property <int> ds-phase;
+    in property <string> ds-message;
+    in property <string> ds-tunnel;
+    in property <string> ds-spotdl;
+    in property <string> ds-yubal;
+    in property <string> ds-ffmpeg;
+    in property <string> ds-uptime;
+    in property <string> ds-public-url;
+    in property <int> ds-active;
+    in property <int> ds-pending;
+    in property <[DsJob]> ds-jobs;
+    in-out property <string> ds-netlify-url;
+    in-out property <string> ds-api-key;
+    in-out property <string> ds-bridge-secret;
+    in-out property <string> ds-register-key;
+    callback ds-start();
+    callback ds-stop();
+    callback ds-submit(string);
+    callback ds-cancel(string);
+    callback ds-changed();
 
     callback close-overlay();
 }

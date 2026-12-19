@@ -1,0 +1,288 @@
+//! Clientes HTTP: la API pública de Netlify (con tu API key) y el puente local (solo 127.0.0.1, con token).
+
+use super::models::{normalize_base, JobView, LocalStatus};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::path::Path;
+use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ApiError {
+    /// El PC no está ofreciendo el servicio (HTTP 503 con `status: offline`).
+    Offline,
+    Http(u16, String),
+    Net(String),
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ApiError::Offline => f.write_str("El servidor de descargas está apagado."),
+            ApiError::Http(401, _) => f.write_str("La API key no es válida. Revisa la clave en Ajustes."),
+            ApiError::Http(_, m) => f.write_str(m),
+            ApiError::Net(m) => write!(f, "Sin conexión con el servidor: {m}"),
+        }
+    }
+}
+
+fn agent(timeout: Duration, proxy: bool) -> ureq::Agent {
+    let mut b = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .user_agent(crate::http::USER_AGENT);
+    if !proxy {
+        b = b.proxy(None); // el puente local nunca pasa por un proxy
+    }
+    ureq::Agent::new_with_config(b.build())
+}
+
+const MAX_JSON: u64 = 4 * 1024 * 1024;
+
+fn call(agent: &ureq::Agent, method: &str, url: &str, headers: &[(&str, &str)], body: Option<&Value>) -> Result<(u16, Value), ApiError> {
+    let net = |e: ureq::Error| ApiError::Net(e.to_string());
+    macro_rules! with_headers {
+        ($req:expr) => {{
+            let mut r = $req;
+            for (k, v) in headers {
+                r = r.header(*k, *v);
+            }
+            r
+        }};
+    }
+    let mut resp = match method {
+        "GET" => with_headers!(agent.get(url)).call().map_err(net)?,
+        "DELETE" => with_headers!(agent.delete(url)).call().map_err(net)?,
+        "POST" => with_headers!(agent.post(url)).send_json(body.unwrap_or(&json!({}))).map_err(net)?,
+        _ => return Err(ApiError::Net("método no soportado".into())),
+    };
+    let code = resp.status().as_u16();
+    let text = resp.body_mut().with_config().limit(MAX_JSON).read_to_string().map_err(net)?;
+    Ok((code, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+fn explain(code: u16, body: &Value) -> ApiError {
+    if code == 503 && body.get("status").and_then(Value::as_str) == Some("offline") {
+        return ApiError::Offline;
+    }
+    let msg = body.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("Error HTTP {code}"));
+    ApiError::Http(code, msg)
+}
+
+/// La API de Netlify: lo único que la app usa para crear y seguir descargas.
+pub struct Netlify {
+    base: String,
+    auth: String,
+    short: ureq::Agent,
+    long: ureq::Agent,
+}
+
+impl Netlify {
+    pub fn new(base: &str, api_key: &str) -> Result<Self, String> {
+        let base = normalize_base(base).ok_or("La dirección de Netlify debe empezar por https://")?;
+        Ok(Netlify { base, auth: format!("Bearer {}", api_key.trim()), short: agent(Duration::from_secs(30), true), long: agent(Duration::from_secs(600), true) })
+    }
+
+    fn json(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, ApiError> {
+        let (code, v) = call(&self.short, method, &format!("{}{path}", self.base), &[("Authorization", &self.auth)], body)?;
+        if (200..300).contains(&code) {
+            Ok(v)
+        } else {
+            Err(explain(code, &v))
+        }
+    }
+
+    /// `true` si Netlify ve el PC encendido.
+    pub fn online(&self) -> Result<bool, ApiError> {
+        Ok(self.json("GET", "/api/server/status", None)?.get("status").and_then(Value::as_str) == Some("online"))
+    }
+
+    pub fn create_job(&self, engine_path: &str, url: &str) -> Result<JobView, ApiError> {
+        let v = self.json("POST", &format!("/api/download/{engine_path}"), Some(&json!({ "url": url })))?;
+        serde_json::from_value(v).map_err(|e| ApiError::Net(e.to_string()))
+    }
+
+    pub fn job(&self, id: &str) -> Result<JobView, ApiError> {
+        let v = self.json("GET", &format!("/api/jobs/{id}"), None)?;
+        serde_json::from_value(v).map_err(|e| ApiError::Net(e.to_string()))
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<(), ApiError> {
+        self.json("DELETE", &format!("/api/jobs/{id}"), None).map(|_| ())
+    }
+
+    /// Baja UNA canción a disco por trozos de 64 KB (nunca entera en memoria). Escribe en `.part` y renombra.
+    pub fn download_file(&self, id: &str, index: u32, dest: &Path, limit: u64) -> Result<u64, ApiError> {
+        let url = format!("{}/api/jobs/{id}/file?index={index}", self.base);
+        let mut resp = self.long.get(&url).header("Authorization", &self.auth).call().map_err(|e| ApiError::Net(e.to_string()))?;
+        let code = resp.status().as_u16();
+        if code != 200 {
+            let text = resp.body_mut().with_config().limit(MAX_JSON).read_to_string().unwrap_or_default();
+            return Err(explain(code, &serde_json::from_str(&text).unwrap_or(Value::Null)));
+        }
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| ApiError::Net(e.to_string()))?;
+        }
+        let part = dest.with_extension("part");
+        let result = (|| -> std::io::Result<u64> {
+            let mut out = std::fs::File::create(&part)?;
+            let mut reader = resp.body_mut().as_reader();
+            let (mut buf, mut total) = (vec![0u8; 64 * 1024], 0u64);
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total += n as u64;
+                if total > limit {
+                    return Err(std::io::Error::other("el archivo es demasiado grande"));
+                }
+                out.write_all(&buf[..n])?;
+            }
+            out.flush()?;
+            Ok(total)
+        })();
+        match result {
+            Ok(n) => std::fs::rename(&part, dest).map(|_| n).map_err(|e| ApiError::Net(e.to_string())),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(ApiError::Net(e.to_string()))
+            }
+        }
+    }
+}
+
+/// El puente local: solo se habla con él por 127.0.0.1 y con el token de este arranque.
+pub struct Local {
+    base: String,
+    token: String,
+    agent: ureq::Agent,
+}
+
+impl Local {
+    pub fn new(port: u16, token: &str) -> Self {
+        Local { base: format!("http://127.0.0.1:{port}"), token: token.to_string(), agent: agent(Duration::from_secs(6), false) }
+    }
+
+    pub fn status(&self) -> Result<LocalStatus, ApiError> {
+        let (code, v) = call(&self.agent, "GET", &format!("{}/local/status", self.base), &[("X-Local-Token", &self.token)], None)?;
+        if code != 200 {
+            return Err(explain(code, &v));
+        }
+        serde_json::from_value(v).map_err(|e| ApiError::Net(e.to_string()))
+    }
+
+    pub fn shutdown(&self) -> Result<(), ApiError> {
+        let (code, v) = call(&self.agent, "POST", &format!("{}/local/shutdown", self.base), &[("X-Local-Token", &self.token)], None)?;
+        if code == 202 || code == 200 {
+            Ok(())
+        } else {
+            Err(explain(code, &v))
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod mock {
+    //! Servidor HTTP mínimo para las pruebas: una función decide la respuesta de cada petición.
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    pub struct Seen {
+        pub headers: String,
+    }
+
+    pub fn serve(handler: impl Fn(&str) -> (u16, String, Vec<u8>) + Send + 'static) -> (String, Arc<Mutex<Vec<Seen>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut conn in listener.incoming().flatten() {
+                let mut buf = vec![0u8; 16384];
+                let n = conn.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                let line = head.lines().next().unwrap_or("").to_string();
+                let key = line.rsplit_once(' ').map(|x| x.0).unwrap_or("").to_string();
+                log.lock().unwrap().push(Seen { headers: head.clone() });
+                let (status, ctype, body) = handler(&key);
+                let _ = conn.write_all(format!("HTTP/1.1 {status} X\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes());
+                let _ = conn.write_all(&body);
+            }
+        });
+        (url, seen)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mock::serve;
+    use super::*;
+
+    const KEY: &str = "k-aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn json_body(v: &str) -> (u16, String, Vec<u8>) {
+        (200, "application/json".into(), v.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn netlify_flow_and_errors() {
+        let (url, seen) = serve(|req| match req {
+            "GET /api/server/status" => json_body(r#"{"status":"online"}"#),
+            "POST /api/download/spotify" => (202, "application/json".into(), br#"{"id":"0123456789abcdef","status":"QUEUED"}"#.to_vec()),
+            "GET /api/jobs/0123456789abcdef" => json_body(r#"{"id":"0123456789abcdef","status":"PROCESSING","progress":40}"#),
+            "DELETE /api/jobs/0123456789abcdef" => json_body(r#"{"status":"CANCELLED"}"#),
+            "GET /api/jobs/ffffffffffffffff" => (503, "application/json".into(), br#"{"status":"offline","error":"Download server is currently offline"}"#.to_vec()),
+            "GET /api/jobs/eeeeeeeeeeeeeeee" => (401, "application/json".into(), br#"{"error":"API key missing or invalid"}"#.to_vec()),
+            _ => (404, "application/json".into(), br#"{"error":"No existe"}"#.to_vec()),
+        });
+        let n = Netlify::new(&url, KEY).unwrap();
+        assert!(n.online().unwrap());
+        let j = n.create_job("spotify", "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M").unwrap();
+        assert_eq!(j.status, "QUEUED");
+        assert_eq!(n.job(&j.id).unwrap().progress, 40);
+        n.cancel(&j.id).unwrap();
+        assert_eq!(n.job("ffffffffffffffff").unwrap_err(), ApiError::Offline);
+        assert!(matches!(n.job("eeeeeeeeeeeeeeee").unwrap_err(), ApiError::Http(401, _)));
+        assert!(n.job("eeeeeeeeeeeeeeee").unwrap_err().to_string().contains("API key"));
+        assert!(seen.lock().unwrap().iter().all(|s| s.headers.contains(&format!("authorization: Bearer {KEY}")) || s.headers.contains(&format!("Authorization: Bearer {KEY}"))));
+        assert!(Netlify::new("http://evil.com", KEY).is_err());
+    }
+
+    #[test]
+    fn streams_file_to_disk_and_cleans_up_on_error() {
+        let (url, _) = serve(|req| {
+            if req.ends_with("index=0") {
+                (200, "audio/mpeg".into(), vec![7u8; 300_000])
+            } else {
+                (404, "application/json".into(), br#"{"error":"nada"}"#.to_vec())
+            }
+        });
+        let n = Netlify::new(&url, KEY).unwrap();
+        let dir = std::env::temp_dir().join(format!("ds-dl-{}", std::process::id()));
+        let dest = dir.join("a").join("c.mp3");
+        assert_eq!(n.download_file("0123456789abcdef", 0, &dest, 1 << 20).unwrap(), 300_000);
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), 300_000);
+        assert!(!dest.with_extension("part").exists());
+        let big = dir.join("big.mp3");
+        assert!(n.download_file("0123456789abcdef", 0, &big, 1000).is_err(), "pasa del tope");
+        assert!(!big.exists() && !big.with_extension("part").exists());
+        assert!(n.download_file("0123456789abcdef", 5, &dir.join("x.mp3"), 1 << 20).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_client_sends_token() {
+        let (url, seen) = serve(|req| match req {
+            "GET /local/status" => json_body(r#"{"phase":"online","active":2}"#),
+            "POST /local/shutdown" => (202, "application/json".into(), b"{}".to_vec()),
+            _ => (403, "application/json".into(), br#"{"error":"no"}"#.to_vec()),
+        });
+        let port: u16 = url.rsplit(':').next().unwrap().parse().unwrap();
+        let l = Local::new(port, "tok");
+        assert_eq!(l.status().unwrap().active, 2);
+        l.shutdown().unwrap();
+        assert!(seen.lock().unwrap().iter().all(|s| s.headers.to_ascii_lowercase().contains("x-local-token: tok")));
+        assert!(Local::new(1, "x").status().is_err());
+    }
+}

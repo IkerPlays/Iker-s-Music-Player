@@ -1,4 +1,8 @@
-Devbuild 1.2.0-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Nuevo, solo en PC: «Servidor de descargas» en Ajustes, con los botones INICIAR y DETENER. Al iniciar arranca un puente local (spotDL, Yubal y FFmpeg) y un túnel de Cloudflare, y publica el estado en tu API de Netlify. Al detener, todo se cierra y tu PC queda desconectado; nada se reconecta solo ni arranca con Windows.
+- La API de Netlify (carpeta download-server/) protege cada petición con API key, firma las llamadas hacia tu PC y devuelve 503 «offline» cuando el servidor está apagado. Incluye guía paso a paso.
+- Las descargas del servidor se importan solas a la biblioteca como playlist.
 
 - Nuevo, solo en PC (Windows y Linux): importar playlists, álbumes y canciones de Spotify y de YouTube Music. En Playlists pulsa «Importar», pega la dirección (la playlist tiene que ser pública o «no listada» mientras se importa) y la app descarga las canciones en MP3 y crea la playlist con su orden.
 - Para eso usa spotDL (Spotify) y Yubal (YouTube Music), con ffmpeg y deno. La primera vez la app descarga un paquete con todo (unos 200-250 MB), comprueba su suma de seguridad y ya no hace falta nada más. Se puede borrar desde el mismo panel.

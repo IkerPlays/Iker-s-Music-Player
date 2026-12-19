@@ -1,12 +1,12 @@
 name: Paquete de importación
 
-# Compila spotDL, Yubal, ffmpeg y deno en un zip por sistema y lo publica como release «importer-N».
+# Compila spotDL, Yubal, ffmpeg, deno, el puente del servidor de descargas y cloudflared en un zip por sistema y lo publica como release «importer-N».
 # La app lo descarga sola cuando el usuario pulsa «Instalar» en Importar playlists.
 # Para publicar una versión nueva del paquete: sube el número de importer/VERSION.
 on:
   push:
     branches: [main]
-    paths: [importer/**, .github/workflows/importer.yml]
+    paths: [importer/**, download-server/local/**, .github/workflows/importer.yml]
   workflow_dispatch:
 
 permissions:
@@ -26,11 +26,13 @@ jobs:
             name: linux-x86_64
             ext: ""
             deno: deno-x86_64-unknown-linux-gnu.zip
+            cloudflared: cloudflared-linux-amd64
             ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
           - os: windows-latest
             name: windows-x86_64
             ext: ".exe"
             deno: deno-x86_64-pc-windows-msvc.zip
+            cloudflared: cloudflared-windows-amd64.exe
             ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
     runs-on: ${{ matrix.os }}
     defaults:
@@ -64,6 +66,19 @@ jobs:
           pyinstaller --onefile --name yubal --collect-all yt_dlp --collect-all ytmusicapi --collect-all yubal \
             --collect-all typer --collect-all rich --collect-all mediafile --collect-all rapidfuzz yubal_entry.py
           cp dist/yubal${{ matrix.ext }} pack/yubal${{ matrix.ext }}
+      - name: Pruebas del puente del servidor de descargas
+        if: runner.os == 'Linux'
+        run: |
+          cd download-server/local
+          python -m unittest -v
+      - name: Compilar el puente (ikers-bridge)
+        run: |
+          python -m pip install -q pyinstaller
+          pyinstaller --onefile --name ikers-bridge download-server/local/server.py
+          cp dist/ikers-bridge${{ matrix.ext }} pack/ikers-bridge${{ matrix.ext }}
+      - name: cloudflared (túnel de Cloudflare)
+        run: |
+          curl -fsSL -o pack/cloudflared${{ matrix.ext }} "https://github.com/cloudflare/cloudflared/releases/latest/download/${{ matrix.cloudflared }}"
       - name: ffmpeg y deno
         run: |
           mkdir -p dl && cd dl
@@ -93,6 +108,8 @@ jobs:
           ./yubal${{ matrix.ext }} version
           ./ffmpeg${{ matrix.ext }} -version | head -1
           ./deno${{ matrix.ext }} --version | head -1
+          ./cloudflared${{ matrix.ext }} --version | head -1
+          ./ikers-bridge${{ matrix.ext }} --help | head -3
       - name: Prueba real, una canción de cada servicio
         continue-on-error: true
         run: |

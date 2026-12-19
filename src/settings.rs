@@ -27,6 +27,11 @@ pub struct Settings {
     pub sort_mode: u8,
     /// Archivo cookies.txt opcional para importar de YouTube cuando pide iniciar sesión.
     pub import_cookies: String,
+    /// Servidor de descargas: dirección de Netlify y las tres claves (se guardan solo en este ordenador).
+    pub ds_netlify_url: String,
+    pub ds_api_key: String,
+    pub ds_bridge_secret: String,
+    pub ds_register_key: String,
 }
 
 impl Default for Settings {
@@ -50,6 +55,10 @@ impl Default for Settings {
             accent_from_cover: true,
             sort_mode: 0,
             import_cookies: String::new(),
+            ds_netlify_url: String::new(),
+            ds_api_key: String::new(),
+            ds_bridge_secret: String::new(),
+            ds_register_key: String::new(),
         }
     }
 }
@@ -60,6 +69,9 @@ impl Settings {
         let d = Settings::default();
         self.sort_mode = self.sort_mode.min(3);
         self.import_cookies = self.import_cookies.trim().trim_matches('"').to_string();
+        for f in [&mut self.ds_netlify_url, &mut self.ds_api_key, &mut self.ds_bridge_secret, &mut self.ds_register_key] {
+            *f = f.trim().trim_matches('"').to_string();
+        }
         self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { d.volume };
         for g in &mut self.eq {
             *g = if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 };

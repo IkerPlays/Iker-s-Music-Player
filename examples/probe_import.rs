@@ -16,7 +16,7 @@ fn main() {
     });
     println!("install: {r:?} listo={}", tools.ready());
     if r.is_ok() {
-        for (t, arg) in [("spotdl", "--version"), ("yubal", "version"), ("ffmpeg", "-version"), ("deno", "--version")] {
+        for (t, arg) in [("spotdl", "--version"), ("yubal", "version"), ("ffmpeg", "-version"), ("deno", "--version"), ("cloudflared", "--version"), ("ikers-bridge", "--help")] {
             let out = Command::new(tools.exe(t)).arg(arg).output().expect("ejecutar");
             println!("{t}: {}", String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("?"));
         }

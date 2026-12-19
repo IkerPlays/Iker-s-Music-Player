@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Versión del paquete; debe coincidir con `importer/VERSION` (el CI publica la release `importer-N`).
-pub const PACK_TAG: &str = "importer-1";
+pub const PACK_TAG: &str = "importer-2";
 const RELEASE_BASE: &str = "https://github.com/IkerPlays/Iker-s-Music-Player/releases/download/";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
-const TOOLS: [&str; 4] = ["spotdl", "yubal", "ffmpeg", "deno"];
+const TOOLS: [&str; 6] = ["spotdl", "yubal", "ffmpeg", "deno", "ikers-bridge", "cloudflared"];
 const AUDIO: &str = "mp3";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +119,11 @@ impl Tools {
             ("linux", "x86_64") => Some("linux-x86_64"),
             _ => None,
         }
+    }
+
+    /// Carpeta con las herramientas ya instaladas.
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn exe(&self, name: &str) -> PathBuf {
@@ -813,6 +818,8 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
             );
             script(&tools.dir, "ffmpeg", "true");
             script(&tools.dir, "deno", "true");
+            script(&tools.dir, "ikers-bridge", "true");
+            script(&tools.dir, "cloudflared", "true");
             std::fs::write(tools.dir.join(".ok"), "x").unwrap();
             assert!(tools.ready());
             (data, tools)

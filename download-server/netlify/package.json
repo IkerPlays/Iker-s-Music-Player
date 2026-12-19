@@ -1,0 +1,16 @@
+{
+  "name": "ikers-download-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API pública (Netlify Functions) del servidor de descargas de Iker's Music Player",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
