@@ -29,7 +29,7 @@ import uuid
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 IS_WINDOWS = os.name == "nt"
 EXE = ".exe" if IS_WINDOWS else ""
@@ -291,6 +291,34 @@ class Engines:
         for k in ("LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "BRIDGE_SECRET", "REGISTER_KEY", "LOCAL_TOKEN"):
             e.pop(k, None)  # las herramientas no necesitan (ni deben ver) los secretos
         return e
+
+    def search(self, query: str, limit: int = 15) -> list[dict]:
+        """Busca canciones en Spotify con `spotsearch` (una herramienta del paquete). Devuelve una lista corta."""
+        exe = self.cfg.tool("spotsearch")
+        if not exe.exists():
+            raise FileNotFoundError("Falta la herramienta de búsqueda en el paquete. Actualiza las herramientas.")
+        try:
+            r = subprocess.run([str(exe), query], capture_output=True, timeout=45, env=self.env(), stdin=subprocess.DEVNULL,
+                               creationflags=0x08000000 if IS_WINDOWS else 0)
+        except subprocess.TimeoutExpired as e:
+            raise TimeoutError("Spotify tardó demasiado en responder") from e
+        text = r.stdout.decode("utf-8", "replace")
+        start = text.find("[")
+        try:
+            items = json.loads(text[start:]) if start >= 0 else []
+        except ValueError:
+            items = []
+        if r.returncode != 0 and not items:
+            raise RuntimeError("La búsqueda en Spotify falló")
+        out = []
+        for it in items[:limit]:
+            tid = str(it.get("id", ""))
+            if not re.fullmatch(r"[A-Za-z0-9]{22}", tid):
+                continue
+            out.append({"id": tid, "title": str(it.get("title", ""))[:120], "artist": str(it.get("artist", ""))[:100],
+                        "album": str(it.get("album", ""))[:100], "duration_ms": int(it.get("duration_ms") or 0),
+                        "url": f"https://open.spotify.com/track/{tid}"})
+        return out
 
     def run(self, job: Job, cmd: list[str], cwd: Path, idle: int, tick) -> tuple[int, str, list[str]]:
         """Lanza y espera. `tick()` devuelve un contador de avance; sin avance durante `idle` s se corta."""
@@ -626,6 +654,7 @@ class Bridge:
         self.online_at: float | None = None
         self.jobs = JobManager(cfg)
         self.replay = ReplayCache()
+        self.search_gate = threading.Semaphore(1)  # una búsqueda a la vez: poca RAM
         self.tools: dict[str, str] = {"spotdl": "unknown", "yubal": "unknown", "ffmpeg": "unknown"}
         self.registered = False
         self.tunnel: Tunnel | None = None
@@ -873,6 +902,22 @@ def make_handler(bridge: Bridge):
                                             "active": bridge.jobs.counts()[0], "pending": bridge.jobs.counts()[1]})
             if bridge.phase != "online" and not (bridge.phase == "starting" and parts == ["health"]):
                 return self.send_json(503, {"status": "offline", "error": "Download server is currently offline"})
+            if method == "GET" and parts == ["search"]:
+                q = dict(parse_qsl(urlsplit(self.path).query)).get("q", "").strip()
+                if not 1 <= len(q) <= 100 or any(ord(c) < 32 for c in q):
+                    return self.send_json(400, {"error": "Escribe entre 1 y 100 caracteres"})
+                if not bridge.search_gate.acquire(blocking=False):
+                    return self.send_json(429, {"error": "Ya hay una búsqueda en curso"})
+                try:
+                    return self.send_json(200, {"results": bridge.jobs.engines.search(q)})
+                except FileNotFoundError as e:
+                    return self.send_json(501, {"error": str(e)})
+                except TimeoutError as e:
+                    return self.send_json(504, {"error": str(e)})
+                except RuntimeError as e:
+                    return self.send_json(502, {"error": str(e)})
+                finally:
+                    bridge.search_gate.release()
             if method == "POST" and parts == ["jobs"]:
                 try:
                     data = json.loads(body or b"{}")

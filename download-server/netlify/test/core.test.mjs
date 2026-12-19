@@ -128,3 +128,22 @@ test("cuerpo enorme o JSON roto", async () => {
   const r = await api(new Request("https://x.netlify.app/api/download/spotify", { method: "POST", headers: { Authorization: `Bearer ${KEY}` }, body: "{no" }));
   assert.equal(r.status, 400);
 });
+
+test("búsqueda: valida, firma con la consulta y reenvía", async () => {
+  const { api, calls } = make({ state: online, fetchImpl: async () => jres(200, { results: [{ id: "4PTG3Z6ehGkBFwjybzWkR8", title: "A" }] }) });
+  assert.equal((await api(req("/api/search/spotify?q="))).status, 400);
+  assert.equal((await api(req("/api/search/spotify?q=" + "a".repeat(101)))).status, 400);
+  assert.equal((await api(req("/api/search/spotify?q=x", { key: null }))).status, 401);
+  assert.equal(calls.length, 0);
+  const r = await api(req("/api/search/spotify?q=" + encodeURIComponent("rick & roll ñ")));
+  assert.equal(r.status, 200);
+  const path = "/bridge/search?q=" + encodeURIComponent("rick & roll ñ");
+  assert.equal(calls[0].url, TUNNEL + path);
+  const h = calls[0].init.headers;
+  assert.equal(h["X-Bridge-Signature"], sign(SECRET, "GET", path, "", Number(h["X-Bridge-Timestamp"]), h["X-Bridge-Nonce"])["X-Bridge-Signature"]);
+});
+
+test("búsqueda con el PC apagado: 503", async () => {
+  const { api } = make({ fetchImpl: () => assert.fail() });
+  assert.equal((await api(req("/api/search/spotify?q=hola"))).status, 503);
+});

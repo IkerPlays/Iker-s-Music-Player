@@ -217,7 +217,25 @@ fn clean_filename(name: &str) -> String {
         }
     }
     // En los títulos de YouTube "|" se guarda como "_": separa partes, no es un espacio.
-    s = s.replace(" _ ", " | ").replace('_', " ").replace(['–', '—'], "-");
+    s = s.replace(" _ ", " | ").replace('_', " ").replace(['–', '—'], "-").replace('｜', " | ").replace('（', " (").replace('）', ") ");
+    // "Track 05 - ", "Pista 5. ": el número de pista con su palabra.
+    {
+        let trimmed = s.trim_start();
+        for prefix in ["track ", "pista ", "tr. ", "no. "] {
+            if let Some(head) = trimmed.get(..prefix.len()).filter(|h| h.eq_ignore_ascii_case(prefix)) {
+                let _ = head;
+                let after = &trimmed[prefix.len()..];
+                let digits = after.chars().take_while(char::is_ascii_digit).count();
+                if (1..=3).contains(&digits) {
+                    let rest = after[digits..].trim_start_matches([' ', '.', '-', ')', ':']);
+                    if !rest.is_empty() {
+                        s = rest.to_string();
+                    }
+                }
+                break;
+            }
+        }
+    }
     // "01. ", "01 - ", "1-02 "
     let trimmed = s.trim_start();
     let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
@@ -491,6 +509,19 @@ mod tests {
         assert_eq!(q[0], Query { title: "bad guy".into(), artist: "Billie Eilish".into() }, "{q:?}");
         let q = queries("", "", "Spotify - Despacito - Luis Fonsi.mp3");
         assert!(has(&q, "Despacito", "Luis Fonsi") && q[0].title != "Spotify" && q[0].artist != "Spotify", "{q:?}");
+    }
+
+    #[test]
+    fn strips_track_words_and_fullwidth_marks() {
+        let q = queries("", "", "Track 05 - Daft Punk - Instant Crush.mp3");
+        assert!(has(&q, "Instant Crush", "Daft Punk"), "{q:?}");
+        let q = queries("", "", "Pista 3. Quevedo - Columbia.mp3");
+        assert!(has(&q, "Columbia", "Quevedo"), "{q:?}");
+        let q = queries("", "", "Despacito（Official Video）｜Luis Fonsi.mp3");
+        assert!(has(&q, "Despacito", "Luis Fonsi"), "{q:?}");
+        // Un título que empieza por "Track" sin número no se toca.
+        let q = queries("", "", "Track Star - Mooski.mp3");
+        assert!(has(&q, "Track Star", "Mooski"), "{q:?}");
     }
 
     #[test]

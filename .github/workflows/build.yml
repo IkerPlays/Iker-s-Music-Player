@@ -170,6 +170,7 @@ jobs:
         run: |
           command -v gcc >/dev/null || (apt-get update && apt-get install -y gcc libc6-dev)
           gcc -Wall -D_GNU_SOURCE -o /tmp/t3ds test_core.c source/core.c -lm && /tmp/t3ds
+          gcc -Wall -D_GNU_SOURCE -Ivendor -o /tmp/tdl test_dl.c source/dlcore.c source/playlist.c vendor/cJSON.c -lm && /tmp/tdl
       - name: Herramientas, bibliotecas y certificados
         working-directory: 3ds
         run: |

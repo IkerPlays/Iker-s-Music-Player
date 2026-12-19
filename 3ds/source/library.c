@@ -320,3 +320,22 @@ uint8_t *cover_load(const char *path, size_t *size)
     }
     return NULL;
 }
+
+int library_add(const char *path)
+{
+    for (int i = 0; i < g_songCount; i++)
+        if (!strcmp(g_songs[i].path, path)) return i;
+    if (g_songCount >= MAX_SONGS) return -1;
+    const char *name = strrchr(path, '/');
+    int before = g_songCount;
+    add_song(path, name ? name + 1 : path);
+    if (g_songCount == before) return -1;
+    return before;
+}
+
+int library_find(const char *path)
+{
+    for (int i = 0; i < g_songCount; i++)
+        if (!strcmp(g_songs[i].path, path)) return i;
+    return -1;
+}

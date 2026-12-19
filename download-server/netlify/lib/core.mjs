@@ -175,6 +175,13 @@ export function createApi(deps) {
         return json(200, { status: "online", url: state.url, since: state.since, tools: live.tools ?? state.tools, active: live.active ?? 0, pending: live.pending ?? 0 });
       }
 
+      if (path === "/api/search/spotify") {
+        if (method !== "GET") return json(405, { error: "Método no permitido" });
+        const q = (url.searchParams.get("q") ?? "").trim();
+        if (q.length < 1 || q.length > 100 || /[\u0000-\u001f]/.test(q)) return json(400, { error: "Escribe entre 1 y 100 caracteres" });
+        return forward("GET", `/bridge/search?q=${encodeURIComponent(q)}`);
+      }
+
       const engines = { "/api/download/spotify": "spotify", "/api/download/youtube-music": "youtube-music" };
       if (path in engines) {
         if (method !== "POST") return json(405, { error: "Método no permitido" });

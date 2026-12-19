@@ -19,6 +19,7 @@ test("flujo completo Netlify → puente → ficheros", { skip }, async (t) => {
   const tools = join(tmp, "tools"); mkdirSync(tools);
   const sh = (n, body) => { writeFileSync(join(tools, n), "#!/bin/sh\n" + body + "\n"); chmodSync(join(tools, n), 0o755); };
   sh("spotdl", `case "$1" in --version) echo 4.6.0;; save) while [ $# -gt 0 ]; do [ "$1" = "--save-file" ] && f="$2"; shift; done; echo '[{"name":"A","list_name":"Lista"},{"name":"B","list_name":"Lista"}]' > "$f";; download) printf aaa > "1 - A.mp3"; printf bbbbb > "2 - B.mp3";; esac`);
+  sh("spotsearch", `echo '[{"id":"4PTG3Z6ehGkBFwjybzWkR8","title":"Uno","artist":"Ana","album":"Disco","duration_ms":1000}]'`);
   sh("yubal", "echo yubal 0.11.0"); sh("ffmpeg", "echo ffmpeg version 7");
   const env = { ...process.env, BRIDGE_SECRET: SECRET, REGISTER_KEY: REG, LOCAL_TOKEN: TOKEN, NETLIFY_URL: "https://x.netlify.app",
     DOWNLOAD_DIR: join(tmp, "dl"), TOOLS_DIR: tools, NO_TUNNEL: "1", NO_REGISTER: "1" };
@@ -44,6 +45,10 @@ test("flujo completo Netlify → puente → ficheros", { skip }, async (t) => {
   assert.equal(reg.status, 200, await reg.clone().text());
   const st = await (await call("/api/server/status")).json();
   assert.equal(st.status, "online");
+
+  const found = await call("/api/search/spotify?q=" + encodeURIComponent("uno ana"));
+  assert.equal(found.status, 200);
+  assert.equal((await found.json()).results[0].url, "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8");
 
   const created = await call("/api/download/spotify", { method: "POST", body: { url: SP } });
   assert.equal(created.status, 202);

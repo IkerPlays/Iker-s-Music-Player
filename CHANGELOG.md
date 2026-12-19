@@ -1,4 +1,8 @@
-Devbuild 1.2.0-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.3 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- 3DS: nuevas pestañas «Bajar» y «Listas». Busca canciones de Spotify y bájalas una por una, baja playlists o álbumes por enlace desde tu servidor, y crea playlists en la consola (+ / − en cada canción).
+- Servidor: nueva búsqueda de Spotify en la API (`/api/search/spotify`) y en el puente local.
+- Detección de canciones mejorada: ahora entiende «Track 05 - …», «Pista 3. …» y los separadores y paréntesis de ancho completo; vale en PC y en 3DS.
 
 - Nuevo, solo en PC: «Servidor de descargas» en Ajustes, con los botones INICIAR y DETENER. Al iniciar arranca un puente local (spotDL, Yubal y FFmpeg) y un túnel de Cloudflare, y publica el estado en tu API de Netlify. Al detener, todo se cierra y tu PC queda desconectado; nada se reconecta solo ni arranca con Windows.
 - La API de Netlify (carpeta download-server/) protege cada petición con API key, firma las llamadas hacia tu PC y devuelve 503 «offline» cuando el servidor está apagado. Incluye guía paso a paso.

@@ -52,6 +52,7 @@ Cabecera `Authorization: Bearer TU_API_KEY`.
 | GET | `/api/jobs/:id` | estado, progreso, archivos |
 | DELETE | `/api/jobs/:id` | cancelar |
 | GET | `/api/jobs/:id/file?index=N` | una canción (máx. 20 MB por límite de Netlify) |
+| GET | `/api/search/spotify?q=texto` | busca canciones en Spotify (hasta 15 resultados con id, título, artista, duración y enlace) |
 | GET | `/api/health`, `/api/server/status` | estado |
 
 Con el PC apagado: `503 {"status":"offline","error":"Download server is currently offline"}`.
@@ -73,3 +74,16 @@ cd download-server/netlify && npm test
 - La URL del túnel gratuito cambia en cada INICIAR (por eso el puente la registra en Netlify).
 - YouTube puede bloquear descargas sin cookies, incluso en casa.
 - Probado en Linux y con herramientas simuladas; en Windows real falta tu primera prueba.
+
+
+## Usarlo desde la 3DS
+
+En la 3DS abre la pestaña **Bajar**:
+
+1. Pon la dirección de Netlify y la API key (se guardan en `sdmc:/3ds/IkersMusic/download.cfg`; también puedes copiar ese archivo a mano con `url=https://TU-SITIO.netlify.app` y `key=TU_CLAVE`).
+2. Enciende el servidor en el PC (botón INICIAR) y pulsa «Comprobar el servidor».
+3. «Buscar canción en Spotify» muestra hasta 15 resultados; tocar una la mete en la cola y se baja de una en una a `Descargas/` dentro de tu carpeta de música.
+4. «Bajar playlist o álbum (enlace)» baja canción a canción y crea una playlist con ellas.
+5. En la pestaña **Listas** creas y borras playlists; el botón **+** de cada canción la añade a una, y dentro de una playlist **−** la quita.
+
+Si el PC está apagado la 3DS lo dice («servidor apagado») y no reintenta sola.

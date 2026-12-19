@@ -147,6 +147,21 @@ esac''')
         self.assertEqual(done["status"], "COMPLETED", done)
         self.assertEqual((done["name"], [f["name"] for f in done["files"]]), ("Mi lista yt", ["02 - Dos.mp3", "01 - Uno.mp3"]))
 
+    def test_search(self):
+        tools = Path(os.environ["TOOLS_DIR"])
+        script(tools / "spotsearch", "echo warning x >&2\n"
+               "echo '[{\"id\":\"4PTG3Z6ehGkBFwjybzWkR8\",\"title\":\"Never Gonna\",\"artist\":\"Rick\",\"album\":\"Hits\",\"duration_ms\":213000},{\"id\":\"mala\",\"title\":\"x\"}]'")
+        from urllib.parse import quote
+        code, data = self.call("GET", "/bridge/search?q=" + quote("never gonna"))
+        self.assertEqual(code, 200)
+        self.assertEqual(data["results"], [{"id": "4PTG3Z6ehGkBFwjybzWkR8", "title": "Never Gonna", "artist": "Rick", "album": "Hits",
+                                             "duration_ms": 213000, "url": "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"}])
+        self.assertEqual(self.call("GET", "/bridge/search?q=")[0], 400)
+        self.assertEqual(self.call("GET", "/bridge/search?q=" + "a" * 101)[0], 400)
+        self.assertEqual(self.call("GET", "/bridge/search?q=x", signed=False)[0], 401)
+        (tools / "spotsearch").unlink()
+        self.assertEqual(self.call("GET", "/bridge/search?q=x")[0], 501)
+
     def test_validation_and_engine_mismatch(self):
         self.assertEqual(self.call("POST", "/bridge/jobs", {"url": "https://evil.example/x"})[0], 400)
         self.assertEqual(self.call("POST", "/bridge/jobs", {"engine": "youtube-music", "url": SP})[0], 400)

@@ -415,6 +415,21 @@ static void clean_name(const char *in, char *out, size_t size)
         if (!strncmp(p, " _ ", 3)) p[1] = '|';
     for (char *p = out; *p; p++)
         if (*p == '_') *p = ' ';
+    /* "Track 05 - ", "Pista 5. " */
+    {
+        static const char *const WORDS[] = { "track ", "pista ", "tr. ", "no. ", NULL };
+        char *start = out + strspn(out, " ");
+        for (int i = 0; WORDS[i]; i++) {
+            size_t w = strlen(WORDS[i]);
+            if (strncasecmp(start, WORDS[i], w)) continue;
+            size_t k = strspn(start + w, "0123456789");
+            if (k >= 1 && k <= 3) {
+                size_t skip = w + k + strspn(start + w + k, " .-):");
+                if (start[skip]) memmove(out, start + skip, strlen(start + skip) + 1);
+            }
+            break;
+        }
+    }
     /* "01. Título", "02 - Título" */
     size_t d = strspn(out, "0123456789");
     if (d >= 1 && d <= 3 && (out[d] == '.' || !strncmp(out + d, " - ", 3) || (d == 2 && out[0] == '0'))) {

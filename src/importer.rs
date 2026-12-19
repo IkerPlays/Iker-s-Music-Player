@@ -14,10 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Versión del paquete; debe coincidir con `importer/VERSION` (el CI publica la release `importer-N`).
-pub const PACK_TAG: &str = "importer-2";
+pub const PACK_TAG: &str = "importer-3";
 const RELEASE_BASE: &str = "https://github.com/IkerPlays/Iker-s-Music-Player/releases/download/";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
-const TOOLS: [&str; 6] = ["spotdl", "yubal", "ffmpeg", "deno", "ikers-bridge", "cloudflared"];
+const TOOLS: [&str; 7] = ["spotdl", "yubal", "ffmpeg", "deno", "ikers-bridge", "cloudflared", "spotsearch"];
 const AUDIO: &str = "mp3";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -820,6 +820,7 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
             script(&tools.dir, "deno", "true");
             script(&tools.dir, "ikers-bridge", "true");
             script(&tools.dir, "cloudflared", "true");
+            script(&tools.dir, "spotsearch", "true");
             std::fs::write(tools.dir.join(".ok"), "x").unwrap();
             assert!(tools.ready());
             (data, tools)

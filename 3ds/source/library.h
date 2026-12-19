@@ -24,6 +24,9 @@ void config_load(void);
 void config_save(void);
 void library_scan(void);
 void library_free(void);
+/* Añade un archivo recién llegado sin volver a leer la carpeta (no corta la música). Devuelve su índice o -1. */
+int library_add(const char *path);
+int library_find(const char *path);
 /* Lee título y artista la primera vez que hacen falta. */
 void library_tags(int index);
 void favorites_save(void);

@@ -1,10 +1,12 @@
 /* Iker's Music Player para 3DS: arriba lo que suena y la letra, abajo el control. */
 #include "app.h"
 #include "audio.h"
+#include "dl.h"
 #include "gfx.h"
 #include "library.h"
 #include "lyrics.h"
 #include "net.h"
+#include "playlist.h"
 #include "updater.h"
 #include <math.h>
 #include <strings.h>
@@ -25,8 +27,8 @@ u32 __stacksize__ = 0x40000;
 #define LYRIC_W 232.0f
 #define LYRIC_SCALE 0.6f
 
-enum { TAB_SONGS, TAB_CONTROL, TAB_LYRICS, TAB_SETTINGS, TABS };
-static const char *const TAB_NAMES[TABS] = { "Canciones", "Control", "Letra", "Ajustes" };
+enum { TAB_SONGS, TAB_LISTS, TAB_CONTROL, TAB_LYRICS, TAB_DL, TAB_SETTINGS, TABS };
+static const char *const TAB_NAMES[TABS] = { "Música", "Listas", "Control", "Letra", "Bajar", "Ajustes" };
 
 typedef struct {
     int rows;
@@ -63,6 +65,15 @@ static UpdateStatus lastUpdate;
 static int settingsCursor;
 static float settingsScroll;
 static bool quit, netOk, audioOk;
+/* Playlists y descargas. */
+static int activePl = -1;    /* playlist abierta en Música, o -1 */
+static int addTarget = -1;   /* canción que se está a punto de meter en una playlist */
+static int rowCursor[TABS];  /* cursor y desplazamiento de las pantallas de filas (Listas y Bajar) */
+static float rowScroll[TABS];
+static int armedDelete = -1;
+static int dlView;           /* 0 menú, 1 resultados de la búsqueda */
+static uint32_t seenFiles, seenResults;
+#define PLAYLISTS_FILE DATA_DIR "/playlists.txt"
 
 static void say(const char *text)
 {
@@ -89,6 +100,23 @@ static bool contains(const char *text, const char *needle)
 static void rebuild_list(void)
 {
     listCount = 0;
+    if (activePl >= 0 && activePl < g_playlistCount) {
+        /* Una playlist se muestra en su propio orden y solo con las canciones que siguen en la tarjeta. */
+        Playlist *p = &g_playlists[activePl];
+        for (int k = 0; k < p->count; k++) {
+            int i = library_find(p->paths[k]);
+            if (i < 0) continue;
+            if (onlyFavorites && !g_songs[i].favorite) continue;
+            if (*filter) {
+                library_tags(i);
+                if (!contains(g_songs[i].title, filter) && !contains(g_songs[i].artist, filter) && !contains(g_songs[i].path, filter)) continue;
+            }
+            list[listCount++] = i;
+        }
+        cursor = 0;
+        scroll = scrollGoal = velocity = 0;
+        return;
+    }
     for (int i = 0; i < g_songCount; i++) {
         Song *s = &g_songs[i];
         if (onlyFavorites && !s->favorite) continue;
@@ -195,6 +223,7 @@ static void rescan(void)
     queueCount = 0;
     filter[0] = 0;
     onlyFavorites = false;
+    activePl = -1;
     library_scan();
     free(list);
     free(order);
@@ -220,6 +249,76 @@ static bool ask_text(const char *hint, const char *initial, char *out, size_t si
     if (swkbdInputText(&kb, text, size < sizeof(text) ? size : sizeof(text)) != SWKBD_BUTTON_RIGHT) return false;
     snprintf(out, size, "%s", text);
     return true;
+}
+
+/* ---- playlists y descargas ---- */
+
+static float max_scroll_for(int count);
+static void save_playlists(void) { pl_save(PLAYLISTS_FILE); }
+
+/* Las matrices de índices tienen que caber siempre todas las canciones (llegan archivos nuevos al bajar). */
+static bool ensure_arrays(void)
+{
+    int *l = realloc(list, (size_t)(g_songCount + 32) * sizeof(int));
+    if (!l) return false;
+    list = l;
+    int *o = realloc(order, (size_t)(g_songCount + 32) * sizeof(int));
+    if (!o) return false;
+    order = o;
+    return true;
+}
+
+/* Vuelve a calcular la lista sin mover al usuario de sitio. */
+static void refresh_list(void)
+{
+    int keepCursor = cursor;
+    float keepScroll = scrollGoal;
+    rebuild_list();
+    cursor = keepCursor < listCount ? keepCursor : 0;
+    scroll = scrollGoal = fminf(max_scroll_for(listCount), keepScroll);
+}
+
+static void take_downloads(void)
+{
+    DlState d = dl_state();
+    if (d.filesSerial != seenFiles) {
+        seenFiles = d.filesSerial;
+        char **paths;
+        int n = dl_take_files(&paths);
+        bool grew = false;
+        for (int i = 0; i < n; i++) {
+            if (library_find(paths[i]) < 0 && ensure_arrays() && library_add(paths[i]) >= 0) grew = true;
+            free(paths[i]);
+        }
+        free(paths);
+        if (grew) refresh_list();
+    }
+    char name[PL_NAME];
+    char **paths;
+    int n;
+    if (dl_take_playlist(name, sizeof(name), &paths, &n)) {
+        char unique[PL_NAME];
+        snprintf(unique, sizeof(unique), "%s", name);
+        for (int k = 2; pl_find(unique) >= 0 && k < 99; k++) snprintf(unique, sizeof(unique), "%.40s (%d)", name, k);
+        int pl = pl_create(unique);
+        if (pl >= 0) {
+            for (int i = 0; i < n; i++) pl_add(pl, paths[i]);
+            save_playlists();
+            char text[160];
+            snprintf(text, sizeof(text), "Playlist «%s» creada (%d)", g_playlists[pl].name, g_playlists[pl].count);
+            say(text);
+        } else {
+            say("Bajada, pero no cabe otra playlist (borra alguna)");
+        }
+        for (int i = 0; i < n; i++) free(paths[i]);
+        free(paths);
+    }
+    if (d.resultsSerial != seenResults) {
+        seenResults = d.resultsSerial;
+        dlView = 1;
+        rowCursor[TAB_DL] = 0;
+        rowScroll[TAB_DL] = 0;
+    }
 }
 
 /* ---- letra ---- */
@@ -296,6 +395,8 @@ static void update_logic(float dt)
             lrc_free(&found.lrc);
         }
     }
+
+    take_downloads();
 
     UpdateState u = updater_state();
     if (u.status != lastUpdate) {
@@ -403,7 +504,7 @@ static void draw_top(void)
 static void draw_songs(void)
 {
     if (!listCount) {
-        text_center(160, 90, 0.55f, DIM, *filter || onlyFavorites ? "Nada que mostrar (Y / SELECT)" : "Carpeta vacía");
+        text_center(160, 90, 0.55f, DIM, *filter || onlyFavorites ? "Nada que mostrar (Y / SELECT)" : activePl >= 0 ? "Playlist vacía: añade canciones con +" : "Carpeta vacía");
     }
     scroll = approach(scroll, scrollGoal, 0.35f);
     int first = (int)(scroll / ROW_H), read = 0;
@@ -419,6 +520,7 @@ static void draw_songs(void)
         text_clip(18, y + 3, 0.55f, index == current ? mix(accent(), WHITE, 0.45f) : WHITE, 268, s->title);
         text_clip(18, y + 20, 0.42f, DIM, 268, *s->artist ? s->artist : "Artista desconocido");
         if (s->favorite) text_draw(296, y + 10, 0.55f, RGBA(0xFF, 0x6B, 0x9A, 0xFF), "♥");
+        text_draw(262, y + 6, 0.7f, DIM, activePl >= 0 ? "−" : "+");
     }
 }
 
@@ -532,12 +634,126 @@ static void draw_settings(void)
     }
 }
 
+/* ---- pantallas de filas: Listas y Bajar ---- */
+
+typedef struct {
+    char title[100];
+    char sub[100];
+    bool highlight;
+} Row;
+
+#define ROWS_MAX (DL_MAX_RESULTS + 8 + PL_MAX)
+static Row rows[ROWS_MAX];
+static int rowCount;
+#define DL_STRIP_Y 196.0f
+
+static void add_row(bool highlight, const char *title, const char *sub)
+{
+    if (rowCount >= ROWS_MAX) return;
+    Row *r = &rows[rowCount++];
+    r->highlight = highlight;
+    snprintf(r->title, sizeof(r->title), "%s", title);
+    snprintf(r->sub, sizeof(r->sub), "%s", sub);
+}
+
+static int lists_header(void) { return 1 + (activePl >= 0); }
+
+static void build_rows(int which)
+{
+    rowCount = 0;
+    char sub[100];
+    if (which == TAB_LISTS) {
+        add_row(true, "+ Nueva playlist", addTarget >= 0 ? "La canción se añade al crearla" : "Escribe un nombre");
+        if (activePl >= 0) {
+            snprintf(sub, sizeof(sub), "Salir de «%s»", g_playlists[activePl].name);
+            add_row(true, "Ver toda la música", sub);
+        }
+        for (int i = 0; i < g_playlistCount; i++) {
+            if (armedDelete == i) snprintf(sub, sizeof(sub), "Toca × otra vez para borrarla");
+            else snprintf(sub, sizeof(sub), "%d canciones%s", g_playlists[i].count, i == activePl ? " · abierta" : "");
+            add_row(false, g_playlists[i].name, sub);
+        }
+        return;
+    }
+    DlState d = dl_state();
+    if (dlView == 1) {
+        add_row(true, "← Volver", "Toca una canción para bajarla (se hacen cola)");
+        for (int i = 0; i < d.resultCount; i++) {
+            DlTrack *t = &d.results[i];
+            snprintf(sub, sizeof(sub), "%s%s%d:%02d", t->artist, *t->artist ? " · " : "", t->seconds / 60, t->seconds % 60);
+            add_row(false, t->title, sub);
+        }
+        return;
+    }
+    if (!dl_configured()) {
+        add_row(false, "Falta configurar el servidor", "Pon la dirección y la API key (abajo)");
+    }
+    add_row(false, "Buscar canción en Spotify", netOk ? "Escribe título o artista" : "Sin conexión");
+    add_row(false, "Bajar playlist o álbum (enlace)", "Spotify o YouTube Music · o enlace.txt en 3ds/IkersMusic");
+    add_row(false, "Comprobar el servidor", d.online ? "Encendido" : "Pulsa para ver si el PC lo tiene encendido");
+    snprintf(sub, sizeof(sub), "%s", *dl_url() ? dl_url() : "sin configurar");
+    add_row(false, "Dirección de Netlify", sub);
+    add_row(false, "API key", dl_has_key() ? "••••••••  (toca para cambiarla)" : "sin configurar · o copia download.cfg a la SD");
+    if (d.busy || d.queued) add_row(true, "Cancelar descargas", "Para lo que esté en marcha");
+}
+
+/* Índice de fila del menú de Bajar según lo que haya (la primera fila cambia si falta configurar). */
+static int dl_menu_offset(void) { return dl_configured() ? 0 : 1; }
+
+static void draw_rows(int which, float limit)
+{
+    build_rows(which);
+    if (rowCursor[which] >= rowCount) rowCursor[which] = rowCount ? rowCount - 1 : 0;
+    float view = limit - TAB_H;
+    float goalTop = rowCursor[which] * ROW_H;
+    if (goalTop < rowScroll[which]) rowScroll[which] = goalTop;
+    if (goalTop + ROW_H > rowScroll[which] + view) rowScroll[which] = goalTop + ROW_H - view;
+    float maxScroll = fmaxf(0, rowCount * ROW_H - view);
+    if (rowScroll[which] > maxScroll) rowScroll[which] = maxScroll;
+    for (int i = 0; i < rowCount; i++) {
+        float y = TAB_H + i * ROW_H - rowScroll[which];
+        if (y > limit || y + ROW_H < TAB_H) continue;
+        if (i == rowCursor[which]) round_rect(3, y + 1, 314, ROW_H - 2, 7, PANEL);
+        u32 color = rows[i].highlight ? mix(accent(), WHITE, 0.45f) : WHITE;
+        bool playlistRow = which == TAB_LISTS && i >= lists_header();
+        if (playlistRow && i - lists_header() == activePl) round_rect(8, y + 8, 4, ROW_H - 16, 2, accent());
+        text_clip(18, y + 3, 0.55f, color, playlistRow ? 250 : 290, rows[i].title);
+        text_clip(18, y + 20, 0.42f, DIM, playlistRow ? 250 : 290, rows[i].sub);
+        if (playlistRow) text_draw(296, y + 6, 0.65f, armedDelete == i - lists_header() ? RGBA(0xFF, 0x6B, 0x6B, 0xFF) : DIM, "×");
+    }
+}
+
+static void draw_lists(void)
+{
+    draw_rows(TAB_LISTS, 240);
+}
+
+static void draw_dl(void)
+{
+    draw_rows(TAB_DL, DL_STRIP_Y);
+    DlState d = dl_state();
+    C2D_DrawRectSolid(0, DL_STRIP_Y, 0.4f, 320, 240 - DL_STRIP_Y, mix(PANEL, BG, 0.4f));
+    char line[200];
+    snprintf(line, sizeof(line), "%s", *d.status ? d.status : "Elige una opción");
+    text_clip(10, DL_STRIP_Y + 4, 0.45f, WHITE, 300, line);
+    if (d.busy || d.queued) {
+        snprintf(line, sizeof(line), d.queued ? "Esperando: %d canciones" : "Trabajando…", d.queued);
+        text_draw(10, DL_STRIP_Y + 20, 0.4f, DIM, line);
+    }
+    if (d.percent >= 0) {
+        round_rect(10, DL_STRIP_Y + 36, 300, 4, 2, PANEL);
+        round_rect(10, DL_STRIP_Y + 36, 3 * (float)d.percent, 4, 2, accent());
+    }
+}
+
 static void draw_bottom(void)
 {
     C2D_DrawRectSolid(0, 0, 0, 320, 240, BG);
     if (tab == TAB_SONGS) draw_songs();
     else if (tab == TAB_CONTROL) draw_control();
     else if (tab == TAB_LYRICS) draw_lyrics_tab();
+    else if (tab == TAB_LISTS) draw_lists();
+    else if (tab == TAB_DL) draw_dl();
     else draw_settings();
 
     C2D_DrawRectSolid(0, 0, 0.5f, 320, TAB_H, PANEL);
@@ -635,9 +851,134 @@ static void show_cursor(void)
     if (y + ROW_H > scrollGoal + 240 - TAB_H) scrollGoal = y + ROW_H - (240 - TAB_H);
 }
 
+static float max_scroll_for(int count)
+{
+    return fmaxf(0, count * ROW_H - (240 - TAB_H));
+}
+
 static float max_scroll(void)
 {
-    return fmaxf(0, listCount * ROW_H - (240 - TAB_H));
+    return max_scroll_for(listCount);
+}
+
+static void delete_playlist(int pl)
+{
+    if (pl < 0 || pl >= g_playlistCount) return;
+    if (armedDelete != pl) {
+        armedDelete = pl;
+        say("Toca × otra vez para borrarla");
+        return;
+    }
+    armedDelete = -1;
+    pl_delete(pl);
+    save_playlists();
+    if (activePl == pl) activePl = -1, rebuild_list();
+    else if (activePl > pl) activePl--;
+    say("Playlist borrada");
+}
+
+static void activate_lists(int i)
+{
+    if (i != armedDelete + lists_header()) armedDelete = -1;
+    if (i == 0) {
+        char name[PL_NAME];
+        if (!ask_text("Nombre de la playlist", "", name, sizeof(name))) return;
+        int pl = pl_create(name);
+        if (pl < 0) return say("Nombre vacío o repetido, o ya hay demasiadas");
+        if (addTarget >= 0) {
+            pl_add(pl, g_songs[addTarget].path);
+            addTarget = -1;
+            tab = TAB_SONGS;
+        }
+        save_playlists();
+        say("Playlist creada");
+        return;
+    }
+    if (activePl >= 0 && i == 1) {
+        activePl = -1;
+        rebuild_list();
+        tab = TAB_SONGS;
+        say("Toda la música");
+        return;
+    }
+    int pl = i - lists_header();
+    if (pl < 0 || pl >= g_playlistCount) return;
+    if (addTarget >= 0) {
+        bool ok = pl_add(pl, g_songs[addTarget].path);
+        addTarget = -1;
+        save_playlists();
+        say(ok ? "Añadida a la playlist" : "Ya estaba en esa playlist (o está llena)");
+        tab = TAB_SONGS;
+        if (activePl == pl) refresh_list();
+        return;
+    }
+    activePl = pl;
+    rebuild_list();
+    tab = TAB_SONGS;
+    say(g_playlists[pl].name);
+}
+
+static void activate_dl(int i)
+{
+    DlState d = dl_state();
+    if (dlView == 1) {
+        if (i == 0) {
+            dlView = 0;
+            rowCursor[TAB_DL] = 0;
+            return;
+        }
+        if (i - 1 >= d.resultCount) return;
+        if (dl_queue_track(&d.results[i - 1])) say("En cola para bajar");
+        else say("Ya está en la cola (o la cola está llena)");
+        return;
+    }
+    int k = i - dl_menu_offset();
+    char text[PATH_LEN];
+    if (k < 0) return say("Configura abajo la dirección y la API key");
+    switch (k) {
+    case 0:
+        if (!netOk) return say("Sin conexión");
+        if (!dl_configured()) return say("Primero configura el servidor");
+        if (ask_text("Canción o artista", "", text, 100) && *text) dl_search(text);
+        break;
+    case 1: {
+        if (!netOk) return say("Sin conexión");
+        if (!dl_configured()) return say("Primero configura el servidor");
+        text[0] = 0;
+        FILE *f = fopen(DATA_DIR "/enlace.txt", "r");
+        if (f) {
+            if (fgets(text, sizeof(text), f)) text[strcspn(text, "\r\n")] = 0;
+            fclose(f);
+            char clean[300];
+            bool sp;
+            if (dl_detect_link(text, clean, sizeof(clean), &sp)) remove(DATA_DIR "/enlace.txt");
+            else text[0] = 0;
+        }
+        if (!*text && !ask_text("Enlace de la playlist o álbum", "", text, 300)) return;
+        char clean[300];
+        bool sp;
+        if (!dl_detect_link(text, clean, sizeof(clean), &sp)) return say("Ese enlace no es de Spotify ni de YouTube Music");
+        dl_get_link(clean);
+        break;
+    }
+    case 2:
+        if (!netOk) return say("Sin conexión");
+        dl_check_server();
+        break;
+    case 3:
+        if (ask_text("https://tu-sitio.netlify.app", dl_url(), text, 200) && *text) say(dl_set_url(text) ? "Dirección guardada" : "Tiene que empezar por https://");
+        break;
+    case 4:
+        if (ask_text("API key", "", text, 160) && *text) {
+            dl_set_key(text);
+            say(dl_configured() ? "API key guardada" : "Guardada, pero parece corta (mínimo 24)");
+        }
+        break;
+    case 5:
+        dl_cancel();
+        say("Cancelando…");
+        break;
+    }
 }
 
 static void touch_tap(int x, int y)
@@ -650,9 +991,38 @@ static void touch_tap(int x, int y)
         int row = (int)((y - TAB_H + scroll) / ROW_H);
         if (row >= 0 && row < listCount) {
             cursor = row;
-            if (x > 284) toggle_favorite(list[row]);
-            else play_from_list(row);
+            if (x > 284) {
+                toggle_favorite(list[row]);
+            } else if (x >= 254 && x <= 284) {
+                if (activePl >= 0) {
+                    Playlist *p = &g_playlists[activePl];
+                    for (int k = 0; k < p->count; k++)
+                        if (!strcmp(p->paths[k], g_songs[list[row]].path)) {
+                            pl_remove_song(activePl, k);
+                            break;
+                        }
+                    save_playlists();
+                    refresh_list();
+                    say("Quitada de la playlist");
+                } else {
+                    addTarget = list[row];
+                    tab = TAB_LISTS;
+                    say("Elige la playlist");
+                }
+            } else {
+                play_from_list(row);
+            }
         }
+    } else if (tab == TAB_LISTS || tab == TAB_DL) {
+        float limit = tab == TAB_DL ? DL_STRIP_Y : 240;
+        if (y >= limit) return;
+        build_rows(tab);
+        int i = (int)((y - TAB_H + rowScroll[tab]) / ROW_H);
+        if (i < 0 || i >= rowCount) return;
+        rowCursor[tab] = i;
+        if (tab == TAB_LISTS && x > 280 && i >= lists_header()) delete_playlist(i - lists_header());
+        else if (tab == TAB_LISTS) activate_lists(i);
+        else activate_dl(i);
     } else if (tab == TAB_CONTROL) {
         AudioState a = audio_state();
         if (y >= 80 && y <= 112 && a.duration) audio_seek((int)((x - 18) / 284.0f * a.duration));
@@ -718,6 +1088,10 @@ static void input(u32 down, u32 held, u32 up)
                 if (tab == TAB_SONGS) {
                     scroll = scrollGoal = fminf(max_scroll(), fmaxf(0, scroll + delta));
                     velocity = delta;
+                } else if (tab == TAB_LISTS || tab == TAB_DL) {
+                    float view = (tab == TAB_DL ? DL_STRIP_Y : 240.0f) - TAB_H;
+                    build_rows(tab);
+                    rowScroll[tab] = fminf(fmaxf(0, rowCount * ROW_H - view), fmaxf(0, rowScroll[tab] + delta));
                 } else if (tab == TAB_LYRICS && blocks && lyrics.lrc.count) {
                     lyricListY = fminf(blocks[lyrics.lrc.count - 1].y, fmaxf(-40, lyricListY + delta));
                     lyricFollow = false;
@@ -742,7 +1116,7 @@ static void input(u32 down, u32 held, u32 up)
     if (down & (KEY_DLEFT | KEY_CPAD_LEFT)) audio_seek(audio_state().position - 10000);
     if (down & (KEY_DRIGHT | KEY_CPAD_RIGHT)) audio_seek(audio_state().position + 10000);
     if (down & KEY_SELECT) {
-        if (*filter || onlyFavorites) filter[0] = 0, onlyFavorites = false, rebuild_list();
+        if (*filter || onlyFavorites || (activePl >= 0 && tab == TAB_SONGS)) filter[0] = 0, onlyFavorites = false, activePl = -1, rebuild_list();
         else tab = (tab + 1) % TABS;
     }
     if (down & KEY_X) {
@@ -755,7 +1129,10 @@ static void input(u32 down, u32 held, u32 up)
     if (down & KEY_Y) {
         if (tab == TAB_SONGS && listCount) toggle_favorite(list[cursor]);
         else if (tab == TAB_LYRICS) find_lyrics(true);
-        else toggle_favorite(current);
+        else if (tab == TAB_LISTS) {
+            build_rows(TAB_LISTS);
+            if (rowCursor[TAB_LISTS] >= lists_header()) delete_playlist(rowCursor[TAB_LISTS] - lists_header());
+        } else toggle_favorite(current);
     }
 
     static int repeat;
@@ -767,6 +1144,9 @@ static void input(u32 down, u32 held, u32 up)
         if (tab == TAB_SONGS && listCount) {
             cursor = (cursor + direction + listCount) % listCount;
             show_cursor();
+        } else if (tab == TAB_LISTS || tab == TAB_DL) {
+            build_rows(tab);
+            if (rowCount) rowCursor[tab] = (rowCursor[tab] + direction + rowCount) % rowCount;
         } else if (tab == TAB_SETTINGS) {
             settingsCursor = (settingsCursor + direction + SETTINGS - 1) % (SETTINGS - 1);
         } else if (tab == TAB_LYRICS && lyrics.status == LYRICS_SYNCED) {
@@ -776,6 +1156,8 @@ static void input(u32 down, u32 held, u32 up)
     if (down & KEY_A) {
         if (tab == TAB_SONGS) play_from_list(cursor);
         else if (tab == TAB_SETTINGS) activate_setting(settingsCursor);
+        else if (tab == TAB_LISTS) { build_rows(tab); if (rowCursor[tab] < rowCount) activate_lists(rowCursor[tab]); }
+        else if (tab == TAB_DL) { build_rows(tab); if (rowCursor[tab] < rowCount) activate_dl(rowCursor[tab]); }
         else if (tab == TAB_CONTROL) toggle_pause();
         else lyricFollow = true;
     }
@@ -816,6 +1198,7 @@ int main(int argc, char **argv)
     ptmuInit();
 
     config_load();
+    pl_load(PLAYLISTS_FILE);
     updater_init(argc > 0 ? argv[0] : NULL);
 
     bool relaunch = false;
@@ -831,6 +1214,7 @@ int main(int argc, char **argv)
     if (!relaunch) {
         romfsInit();
         netOk = net_init();
+        if (netOk) dl_init();
         audioOk = audio_init();
         if (audioOk) audio_eq(g_config.eq);
         lyrics_init();
@@ -859,6 +1243,7 @@ int main(int argc, char **argv)
         lid_closed();
 
         net_stop();
+        if (netOk) dl_exit();
         updater_exit();
         lyrics_exit();
         audio_exit();
@@ -881,6 +1266,7 @@ int main(int argc, char **argv)
 
     if (cover.loaded) C3D_TexDelete(&cover.tex);
     library_free();
+    pl_clear();
     free(list);
     free(order);
     ptmuExit();
