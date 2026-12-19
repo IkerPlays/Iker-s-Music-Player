@@ -7,6 +7,13 @@ import sys
 
 
 def main() -> int:
+    if sys.argv[1:] == ["--selftest"]:
+        # Solo comprueba que todo lo necesario quedó dentro del binario (sin red).
+        from spotdl.utils.config import DEFAULT_CONFIG
+        from spotdl.utils.spotify import SpotifyClient  # noqa: F401
+
+        print("ok" if DEFAULT_CONFIG.get("client_id") else "sin client_id")
+        return 0
     query = " ".join(sys.argv[1:]).strip()
     if not query or len(query) > 100:
         print("[]")

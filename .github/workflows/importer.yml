@@ -76,8 +76,8 @@ jobs:
           # Usa el mismo entorno donde se instaló spotDL (trae SpotipyFree y sus dependencias).
           python -m pip install -q pyinstaller
           cp importer/spotsearch_entry.py spotsearch_entry.py
-          pyinstaller --onefile --name spotsearch --collect-all SpotipyFree --collect-all spotapi --collect-all curl_cffi \
-            --collect-submodules spotdl.utils --hidden-import spotdl.utils.config spotsearch_entry.py
+          cp importer/build_spotsearch.py build_spotsearch.py
+          python build_spotsearch.py
           cp dist/spotsearch${{ matrix.ext }} pack/spotsearch${{ matrix.ext }}
       - name: Compilar el puente (ikers-bridge)
         run: |
@@ -118,7 +118,7 @@ jobs:
           ./deno${{ matrix.ext }} --version | head -1
           ./cloudflared${{ matrix.ext }} --version | head -1
           ./ikers-bridge${{ matrix.ext }} --help | head -3
-          ./spotsearch${{ matrix.ext }} "" || true
+          ./spotsearch${{ matrix.ext }} --selftest
       - name: Prueba real, una canción de cada servicio
         continue-on-error: true
         run: |
@@ -133,7 +133,7 @@ jobs:
           timeout 300 pack/yubal${{ matrix.ext }} download "https://music.youtube.com/watch?v=dQw4w9WgXcQ" probe/yt --codec mp3 --no-replaygain 2>&1 | tail -n 25
           echo "::endgroup::"
           echo "::group::spotsearch"
-          timeout 90 pack/spotsearch${{ matrix.ext }} "never gonna give you up" 2>&1 | head -c 600
+          timeout 90 pack/spotsearch${{ matrix.ext }} "never gonna give you up" 2>&1 | tail -c 2500 || true
           echo; echo "::endgroup::"
           find probe -type f | head -20
           n_sp=$(find probe/sp -name '*.mp3' | wc -l); n_yt=$(find probe/yt -name '*.mp3' | wc -l)

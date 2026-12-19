@@ -52,6 +52,11 @@ pub fn normalize(s: &str) -> String {
     folded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// ¿Aparecen en `haystack` todas las palabras de `query`, en cualquier orden? Ambos ya normalizados.
+pub fn contains_all(haystack: &str, query: &str) -> bool {
+    query.split(' ').filter(|w| !w.is_empty()).all(|w| haystack.contains(w))
+}
+
 /// Palabras que delatan "basura" dentro de paréntesis o corchetes.
 const NOISE: &[&str] = &[
     "official", "oficial", "video", "videoclip", "audio", "lyric", "lyrics", "letra", "visualizer",
@@ -509,6 +514,15 @@ mod tests {
         assert_eq!(q[0], Query { title: "bad guy".into(), artist: "Billie Eilish".into() }, "{q:?}");
         let q = queries("", "", "Spotify - Despacito - Luis Fonsi.mp3");
         assert!(has(&q, "Despacito", "Luis Fonsi") && q[0].title != "Spotify" && q[0].artist != "Spotify", "{q:?}");
+    }
+
+    #[test]
+    fn search_words_match_in_any_order() {
+        let hay = normalize("bad guy Billie Eilish When We All Fall Asleep");
+        assert!(contains_all(&hay, &normalize("eilish bad")));
+        assert!(contains_all(&hay, &normalize("  BAD   guy ")));
+        assert!(contains_all(&hay, ""));
+        assert!(!contains_all(&hay, &normalize("bad guy taylor")));
     }
 
     #[test]

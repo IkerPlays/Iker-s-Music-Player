@@ -149,7 +149,7 @@ impl App {
         let g = w.global::<ui::App>();
         let view = g.get_view();
         let query = matching::normalize(&self.query);
-        let matches = |t: &Track| query.is_empty() || matching::normalize(&format!("{} {} {}", t.title, t.artist, t.album)).contains(&query);
+        let matches = |t: &Track| query.is_empty() || matching::contains_all(&matching::normalize(&format!("{} {} {} {}", t.title, t.artist, t.album, t.filename)), &query);
         let group_of = |t: &Track| {
             let v = if view == 2 { &t.album } else { &t.artist };
             if v.is_empty() { "Desconocido".to_string() } else { v.clone() }
