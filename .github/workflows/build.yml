@@ -144,8 +144,16 @@ jobs:
           # Siempre creciente, y mayor que los APK 1.0.x anteriores.
           export IKM_VERSION_CODE=$((2000000 + GITHUB_RUN_NUMBER))
           set +e +o pipefail
-          (cd android && ./gradlew --no-daemon assembleRelease) 2>&1 | tee gradle.txt
-          r=${PIPESTATUS[0]}; [ $r = 0 ] || echo "::error::$(grep -v 'cargo:' gradle.txt | tail -n 45 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          # Maven Central a veces responde 429 (demasiadas peticiones) a los servidores de GitHub: se reintenta.
+          for intento in 1 2 3; do
+            (cd android && ./gradlew --no-daemon assembleRelease) 2>&1 | tee gradle.txt
+            r=${PIPESTATUS[0]}
+            [ $r = 0 ] && break
+            grep -q "Too Many Requests" gradle.txt || break
+            echo "::warning::Maven respondió 429; reintento $intento de 3 tras una pausa"
+            sleep $((60 * intento))
+          done
+          [ $r = 0 ] || echo "::error::$(grep -v 'cargo:' gradle.txt | tail -n 45 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           [ $r = 0 ] || exit $r
           mkdir -p out && cp android/app/build/outputs/apk/release/*.apk "out/IkersMusic-$IKM_VERSION$suffix-android.apk"
       - uses: actions/upload-artifact@v7

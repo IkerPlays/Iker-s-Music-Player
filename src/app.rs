@@ -1715,6 +1715,7 @@ impl Controller {
                     a.settings.ds_api_key = g.get_ds_api_key().trim().to_string();
                     a.settings.ds_bridge_secret = g.get_ds_bridge_secret().trim().to_string();
                     a.settings.ds_register_key = g.get_ds_register_key().trim().to_string();
+                    a.settings.import_cookies = g.get_import_cookies().trim().trim_matches('"').to_string();
                     a.save_settings();
                 }
             }
@@ -1727,6 +1728,7 @@ impl Controller {
                 a.settings.ds_api_key = g.get_ds_api_key().trim().to_string();
                 a.settings.ds_bridge_secret = g.get_ds_bridge_secret().trim().to_string();
                 a.settings.ds_register_key = g.get_ds_register_key().trim().to_string();
+                a.settings.import_cookies = g.get_import_cookies().trim().trim_matches('"').to_string();
                 a.save_settings();
             }
             a.ds_start();

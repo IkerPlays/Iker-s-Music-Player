@@ -40,7 +40,7 @@ No instales Python, spotDL ni FFmpeg a mano: la app descarga un paquete verifica
 4. Pega la dirección de una playlist de Spotify o YouTube Music (pública unos minutos) y pulsa *Descargar y añadir a la biblioteca*. Al terminar se crea la playlist en la app.
 5. Cuando acabes: **DETENER SERVIDOR** (punto rojo). Netlify pasa a OFFLINE y responde 503.
 
-Si YouTube pide iniciar sesión: exporta un `cookies.txt` y pon su ruta en *Importar playlist → cookies*.
+Si YouTube pide iniciar sesión: exporta un `cookies.txt` y pon su ruta en Ajustes → «Servidor de descargas» (campo de cookies) o en *Importar playlist → cookies*.
 
 ### 5. Usar la API desde otros sitios
 Cabecera `Authorization: Bearer TU_API_KEY`.

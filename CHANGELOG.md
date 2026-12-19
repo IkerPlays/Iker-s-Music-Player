@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.11 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- PC: el panel «Servidor de descargas» tiene ahora el campo de cookies.txt de YouTube (opcional), que antes solo estaba en el diálogo de importar. Sirve cuando YouTube bloquea las descargas.
 
 - Descargas (Android y PC): si cambias la dirección de Netlify o la API key en Ajustes, el cliente usa los datos nuevos enseguida, sin reiniciar la app.
 
