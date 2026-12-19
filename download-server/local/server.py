@@ -736,6 +736,11 @@ class Bridge:
             except (OSError, urllib.error.URLError) as e:
                 last = str(e)
             time.sleep(2.5)
+        if "11001" in last or "getaddrinfo" in last or "Name or service" in last or "Temporary failure" in last:
+            # Solo falla el DNS de ESTE PC (el de tu operadora tarda en conocer el túnel nuevo).
+            # El túnel está abierto: la prueba que vale es la de Netlify desde fuera, que hace la app después.
+            self.step = "Tu DNS no resuelve el túnel todavía; Netlify lo comprobará desde fuera"
+            return
         raise RuntimeError(f"El túnel no responde ({last})")
 
     def _register(self, tunnel_url: str) -> None:

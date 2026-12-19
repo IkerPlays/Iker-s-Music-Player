@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.12 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.13 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor de descargas: si el DNS de tu PC no resuelve todavía la dirección del túnel (error getaddrinfo 11001), ya no se aborta el arranque; la comprobación la hace Netlify desde fuera y espera hasta 30 s.
+- Paquete de herramientas nuevo (importer-6): pulsa «Actualizar herramientas» en Importar playlist.
 
 - Servidor de descargas: mientras arranca, la app dice en qué paso va (comprobando herramientas, abriendo el túnel, registrando en Netlify) y, si falla, indica en cuál. El límite de espera sube de 2 a 5 minutos, porque la primera vez Windows escanea las herramientas y puede tardar.
 - Paquete de herramientas nuevo (importer-5): pulsa «Actualizar herramientas» en Importar playlist.

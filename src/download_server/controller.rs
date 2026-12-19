@@ -216,7 +216,7 @@ async fn run(cfg: Config, mut rx: UnboundedReceiver<Cmd>, emit: Emit, cancel_imp
 
     // 3) Comprobar desde fuera que Netlify ve el PC.
     let mut seen = false;
-    for _ in 0..4 {
+    for _ in 0..15 {
         let n = netlify.clone();
         match blocking(move || n.online()).await {
             Some(Ok(true)) => {
@@ -228,7 +228,7 @@ async fn run(cfg: Config, mut rx: UnboundedReceiver<Cmd>, emit: Emit, cancel_imp
         }
     }
     if !seen {
-        return fail(&mut s, Some(bridge), "Netlify no ve tu PC. Revisa la dirección de Netlify y las claves.".into()).await;
+        return fail(&mut s, Some(bridge), "Netlify no ve tu PC (tras 30 s). Revisa la dirección de Netlify y las claves; si todo está bien, el túnel de Cloudflare puede estar bloqueado en tu red.".into()).await;
     }
 
     s.m.mark_online();
