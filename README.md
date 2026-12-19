@@ -26,6 +26,16 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 | Ctrl + F | Buscar |
 | Esc | Cerrar el panel |
 
+## Importar playlists de Spotify y YouTube Music (PC)
+
+En **Playlists → Importar** pegas la dirección de una playlist, álbum o canción pública. En Spotify se usa
+[spotDL](https://github.com/spotdl/spotify-downloader) y en YouTube Music [Yubal](https://github.com/guillevc/yubal),
+con ffmpeg y deno. La primera vez la app descarga el «paquete de importación» (release `importer-N`, que compila
+`.github/workflows/importer.yml` desde los repositorios oficiales con versiones fijadas en `importer/pins.env`) y
+comprueba su SHA-256. Las canciones quedan en `Importadas/` dentro de tu carpeta de música, en MP3.
+Para actualizar el paquete: sube el número de `importer/VERSION` y el de `PACK_TAG` en `src/importer.rs`.
+Úsalo solo con música a la que tengas derecho y respetando los términos de cada plataforma.
+
 ## Nintendo 3DS
 
 Versión aparte escrita en C (carpeta `3ds/`), en `.3dsx` y `.cia`.

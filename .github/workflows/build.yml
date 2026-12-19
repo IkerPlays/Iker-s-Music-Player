@@ -55,6 +55,9 @@ jobs:
       - name: Clave de AcoustID
         continue-on-error: true
         run: cargo run --example probe_acoustid
+      - name: Paquete de importación (descarga y arranque)
+        continue-on-error: true
+        run: cargo run --example probe_import
 
   desktop:
     needs: info
