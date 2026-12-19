@@ -11,6 +11,7 @@ pub mod cover;
 pub mod core;
 mod decode;
 pub mod http;
+pub mod importer;
 pub mod library;
 pub mod lyrics;
 pub mod platform;

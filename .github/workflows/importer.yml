@@ -26,12 +26,12 @@ jobs:
             name: linux-x86_64
             ext: ""
             deno: deno-x86_64-unknown-linux-gnu.zip
-            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz
+            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
           - os: windows-latest
             name: windows-x86_64
             ext: ".exe"
             deno: deno-x86_64-pc-windows-msvc.zip
-            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip
+            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip
     runs-on: ${{ matrix.os }}
     defaults:
       run:
