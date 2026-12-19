@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.11 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.12 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor de descargas: mientras arranca, la app dice en qué paso va (comprobando herramientas, abriendo el túnel, registrando en Netlify) y, si falla, indica en cuál. El límite de espera sube de 2 a 5 minutos, porque la primera vez Windows escanea las herramientas y puede tardar.
+- Paquete de herramientas nuevo (importer-5): pulsa «Actualizar herramientas» en Importar playlist.
 
 - PC: el panel «Servidor de descargas» tiene ahora el campo de cookies.txt de YouTube (opcional), que antes solo estaba en el diálogo de importar. Sirve cuando YouTube bloquea las descargas.
 

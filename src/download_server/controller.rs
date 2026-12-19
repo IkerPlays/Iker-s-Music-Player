@@ -182,6 +182,7 @@ async fn run(cfg: Config, mut rx: UnboundedReceiver<Cmd>, emit: Emit, cancel_imp
 
     // 2) Esperar a que el puente diga ONLINE (herramientas, túnel, Netlify comprobado).
     let mut waited = 0u32;
+    let mut last_step = String::new();
     loop {
         tokio::select! {
             cmd = rx.recv() => match cmd {
@@ -198,13 +199,18 @@ async fn run(cfg: Config, mut rx: UnboundedReceiver<Cmd>, emit: Emit, cancel_imp
         let l = local.clone();
         match blocking(move || l.status()).await {
             Some(Ok(st)) if st.phase == "online" => break,
+            Some(Ok(st)) if st.phase == "starting" && !st.step.is_empty() && st.step != last_step => {
+                (s.emit)(Event::Note(format!("{}…", st.step)));
+                last_step = st.step;
+            }
             Some(Ok(st)) if st.phase == "error" || (st.phase == "offline" && !st.error.is_empty()) => {
                 return fail(&mut s, Some(bridge), if st.error.is_empty() { "El puente no pudo arrancar.".into() } else { st.error }).await;
             }
             _ => {}
         }
-        if waited > 200 {
-            return fail(&mut s, Some(bridge), "El arranque tardó demasiado (más de 2 minutos).".into()).await;
+        if waited > 500 {
+            let why = if last_step.is_empty() { String::new() } else { format!(" Se quedó en: {last_step}.") };
+            return fail(&mut s, Some(bridge), format!("El arranque tardó demasiado (más de 5 minutos).{why}")).await;
         }
     }
 

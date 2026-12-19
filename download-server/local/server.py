@@ -649,6 +649,7 @@ class Bridge:
         self.cfg = cfg
         self.parent_pid = parent_pid
         self.phase = "starting"  # starting | online | stopping | offline | error
+        self.step = "Iniciando el puente"
         self.error = ""
         self.started_at = now()
         self.online_at: float | None = None
@@ -677,19 +678,24 @@ class Bridge:
 
     def _boot(self) -> None:
         try:
+            self.step = "Comprobando spotDL, Yubal y FFmpeg (la primera vez Windows los escanea y tarda)"
             self._check_tools()
             if not self.cfg.no_tunnel:
+                self.step = "Abriendo el túnel de Cloudflare"
                 self.tunnel = Tunnel(self.cfg, self.port)
                 url = self.tunnel.start()
+                self.step = "Comprobando que el túnel llega a tu PC"
                 self._self_check(url)
                 threading.Thread(target=self._watch_tunnel, daemon=True).start()
             if not self.cfg.no_register:
+                self.step = "Registrando el servidor en Netlify"
                 self._register(self.tunnel.url if self.tunnel else "")
             if self._stopping:
                 return
+            self.step = ""
             self.phase, self.online_at = "online", now()
         except Exception as e:  # noqa: BLE001
-            self.error = str(e)[:300]
+            self.error = (f"{self.step}: " if self.step else "") + str(e)[:300]
             self.phase = "error"
             self.shutdown("error al arrancar", final_phase="error")
 
@@ -790,7 +796,7 @@ class Bridge:
         active, pending = self.jobs.counts()
         up = int(now() - self.online_at) if self.online_at and self.phase == "online" else 0
         return {
-            "phase": self.phase, "error": self.error, "port": self.port, "pid": os.getpid(),
+            "phase": self.phase, "step": self.step, "error": self.error, "port": self.port, "pid": os.getpid(),
             "tunnel": {"state": self.tunnel.state if self.tunnel else ("disabled" if self.cfg.no_tunnel else "stopped"),
                        "url": self.tunnel.url if self.tunnel else ""},
             "tools": dict(self.tools), "active": active, "pending": pending, "uptime_s": up,

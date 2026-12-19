@@ -15,6 +15,8 @@ pub struct Tunnel {
 #[serde(default)]
 pub struct LocalStatus {
     pub phase: String,
+    /// Qué está haciendo el puente mientras arranca.
+    pub step: String,
     pub error: String,
     pub port: u16,
     pub tunnel: Tunnel,
