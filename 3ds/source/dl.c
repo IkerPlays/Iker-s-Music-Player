@@ -2,6 +2,7 @@
 #include "library.h"
 #include "playlist.h"
 #include <stdarg.h>
+#include <strings.h>
 #include "net.h"
 #include <cJSON.h>
 #include <sys/stat.h>
@@ -299,6 +300,10 @@ static char *run_job(const char *link, bool spotify, DlJob *job, const char *lab
         DlJob cur;
         if (!dl_parse_job(j, &cur)) {
             free(j);
+            if (++idle * POLL_MS / 1000 > 60) {
+                say("Respuesta rara del servidor");
+                return NULL;
+            }
             continue;
         }
         if (cur.status == DLJ_COMPLETED) {
@@ -349,12 +354,21 @@ static void do_track(const DlTrack *t)
     snprintf(label, sizeof(label), "%s - %s", t->artist, t->title);
     char *json = run_job(t->url, true, &job, label);
     if (!json) return;
-    char dir[PATH_LEN], base[160], dest[PATH_LEN];
+    char dir[PATH_LEN], base[160], dest[PATH_LEN], rel[400];
+    long bytes = 0;
+    if (job.fileCount < 1 || !dl_job_file(json, 0, rel, sizeof(rel), &bytes)) {
+        say("El servidor no devolvió ningún archivo de «%s»", t->title);
+        free(json);
+        return;
+    }
+    /* La extensión la decide el servidor (mp3 casi siempre); solo se aceptan formatos de audio conocidos. */
+    const char *ext = strrchr(rel, '.');
+    if (!ext || (strcasecmp(ext, ".mp3") && strcasecmp(ext, ".m4a") && strcasecmp(ext, ".ogg") && strcasecmp(ext, ".opus") && strcasecmp(ext, ".flac") && strcasecmp(ext, ".wav"))) ext = ".mp3";
     music_dir(dir, sizeof(dir), "");
     dl_safe_name(*t->artist ? label : t->title, base, sizeof(base));
-    snprintf(dest, sizeof(dest), "%s/%s.mp3", dir, base);
+    snprintf(dest, sizeof(dest), "%s/%s%s", dir, base, ext);
     say("Bajando «%s»…", t->title);
-    if (job.fileCount > 0 && fetch_file(job.id, 0, dest)) {
+    if (fetch_file(job.id, 0, dest)) {
         add_file(dest);
         say("Listo: %s", t->title);
     }
@@ -389,7 +403,8 @@ static void do_link(const char *link)
         say("Bajando %d de %d…", i + 1, job.fileCount);
         if (!fetch_file(job.id, i, dest)) break;
         add_file(dest);
-        got[n++] = strdup(dest);
+        char *copy = strdup(dest);
+        if (copy) got[n++] = copy;
     }
     free(json);
     if (n > 0) {
@@ -428,25 +443,25 @@ static void run(void *arg)
         if (c == C_SEARCH) do_search(text);
         else if (c == C_CHECK) do_check();
         else if (c == C_LINK) do_link(text);
-        else if (c == C_TRACKS) {
-            for (;;) {
-                LightLock_Lock(&lock);
-                bool any = queueCount > 0 && !cancelling;
-                DlTrack t;
-                if (any) {
-                    t = queue[0];
-                    memmove(&queue[0], &queue[1], (size_t)(queueCount - 1) * sizeof(DlTrack));
-                    queueCount--;
-                }
-                LightLock_Unlock(&lock);
-                if (!any) break;
-                do_track(&t);
-            }
+        /* Las canciones en cola se bajan una por una; entran también las que llegaron mientras se hacía otra cosa.
+           Se pasa a «libre» en el mismo momento en que se comprueba que ya no queda ninguna, para no perder ninguna. */
+        for (;;) {
             LightLock_Lock(&lock);
-            queueCount = 0;
+            bool any = queueCount > 0 && !cancelling && !quitting;
+            DlTrack t;
+            if (any) {
+                t = queue[0];
+                memmove(&queue[0], &queue[1], (size_t)(queueCount - 1) * sizeof(DlTrack));
+                queueCount--;
+            } else {
+                queueCount = 0;
+                state.busy = false;
+                state.percent = -1;
+            }
             LightLock_Unlock(&lock);
+            if (!any) break;
+            do_track(&t);
         }
-        set_busy(false);
     }
 }
 

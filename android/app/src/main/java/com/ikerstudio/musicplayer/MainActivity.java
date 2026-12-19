@@ -38,6 +38,8 @@ public class MainActivity extends NativeActivity {
         List<String> ask = new ArrayList<>();
         ask.add(Library.permission());
         if (Build.VERSION.SDK_INT >= 33) ask.add(android.Manifest.permission.POST_NOTIFICATIONS);
+        // Android 8 y 9 necesitan permiso de escritura para guardar lo que se baja en la carpeta Música.
+        if (Build.VERSION.SDK_INT <= 28) ask.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
         ask.removeIf(p -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED);
         if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), PERMISSIONS);
         if (Build.VERSION.SDK_INT >= 33) {

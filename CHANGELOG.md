@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- 3DS: las descargas ya no pierden canciones puestas en cola mientras se busca u otra baja está en marcha, no se quedan esperando con respuestas raras del servidor, y respetan el formato que manda el servidor.
+- Android 8 y 9: ahora la app pide el permiso de escritura que necesita para guardar lo que bajas.
 
 - Android: nueva tarjeta «Descargas desde tu servidor» en Ajustes. Pones la dirección de Netlify y tu API key, buscas canciones en Spotify o pegas el enlace de una canción, álbum o playlist, y se bajan de una en una desde tu PC a la carpeta Música/Iker's Music Player. Hay que tener el servidor encendido en el PC.
 - PC: la misma búsqueda de Spotify y el mismo cliente dentro de «Servidor de descargas», también para usar el servidor de otra persona sin encender el tuyo.
