@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.14 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.15 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- API de Netlify: un fallo suelto del túnel (timeout o 502 puntual) ya no marca el servidor como apagado; hace falta una racha de 4 fallos seguidos, y las lecturas (GET) se reintentan una vez. Antes, un solo fallo dejaba la API en «offline» aunque tu PC siguiera encendido.
 
 - Servidor de descargas: el túnel de Cloudflare usa HTTP/2 (TCP) en vez de QUIC (UDP), que muchas redes bloquean, y el registro en Netlify se reintenta hasta 8 veces si Netlify aún no llega al túnel.
 - Paquete de herramientas nuevo (importer-7): pulsa «Actualizar herramientas» en Importar playlist.

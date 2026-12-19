@@ -70,6 +70,8 @@ test("flujo completo Netlify → puente → ficheros", { skip }, async (t) => {
   assert.equal(down.status, 202);
   const code = await new Promise((r) => (child.exitCode !== null ? r(child.exitCode) : child.on("exit", r)));
   assert.equal(code, 0, "salida limpia");
-  assert.equal((await call(`/api/jobs/${id}`)).status, 503);
+  // Sin PC, cada petición da 503; tras una racha de fallos Netlify lo da por apagado
+  // (con DETENER, la app lo avisa de inmediato con /api/server/register offline).
+  for (let i = 0; i < 4; i++) assert.equal((await call(`/api/jobs/${id}`)).status, 503);
   assert.equal(mem.get("server").status, "offline");
 });

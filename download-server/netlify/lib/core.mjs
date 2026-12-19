@@ -98,21 +98,41 @@ export function createApi(deps) {
     await store.set(STATE_KEY, { status: "offline", reason, updatedAt: now() });
   }
 
+  // Un fallo suelto del túnel gratuito (timeout, 502 un segundo) no apaga el servicio:
+  // hace falta una racha de fallos seguidos. Los fallos se cuentan en el estado compartido.
+  const MAX_FAILS = 4;
+  async function noteFailure(state, reason) {
+    const fails = (state.fails ?? 0) + 1;
+    if (fails >= MAX_FAILS) await goOffline(`${reason} x${fails}`);
+    else await store.set(STATE_KEY, { ...state, fails, lastFail: reason, updatedAt: now() });
+  }
+  async function noteSuccess(state) {
+    if (state.fails) await store.set(STATE_KEY, { ...state, fails: 0, updatedAt: now() });
+  }
+
   /** Reenvía una petición al PC. Devuelve Response lista para el cliente. */
   async function forward(method, pathWithQuery, body, { stream = false } = {}) {
     const state = await readState();
     if (state.status !== "online" || !state.url) return json(503, OFFLINE_BODY);
     let res;
-    try {
-      res = await bridge(state, method, pathWithQuery, body, { timeout: stream ? 25000 : BRIDGE_TIMEOUT_MS });
-    } catch {
-      await goOffline("unreachable");
+    const attempts = method === "GET" ? 2 : 1; // un GET se puede repetir sin riesgo; un POST podría duplicar un trabajo
+    let failure = "";
+    for (let i = 0; i < attempts; i++) {
+      failure = "";
+      try {
+        res = await bridge(state, method, pathWithQuery, body, { timeout: stream ? 25000 : BRIDGE_TIMEOUT_MS });
+      } catch {
+        failure = "unreachable";
+        continue;
+      }
+      if (unreachable(res)) failure = `tunnel ${res.status}`;
+      if (!failure) break;
+    }
+    if (failure) {
+      await noteFailure(state, failure);
       return json(503, OFFLINE_BODY);
     }
-    if (unreachable(res)) {
-      await goOffline(`tunnel ${res.status}`);
-      return json(503, OFFLINE_BODY);
-    }
+    await noteSuccess(state);
     if (stream && res.ok) {
       const headers = { "Cache-Control": "no-store" };
       for (const h of ["content-type", "content-length", "content-disposition"]) if (res.headers.get(h)) headers[h] = res.headers.get(h);

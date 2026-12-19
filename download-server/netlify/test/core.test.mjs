@@ -65,14 +65,28 @@ test("crear trabajo: valida, firma y reenvía", async () => {
   assert.ok(!JSON.stringify(h).includes(KEY), "la API key de los clientes no viaja al PC");
 });
 
-test("si el túnel no responde, pasa a offline y devuelve 503", async () => {
+test("un fallo suelto del túnel no apaga el servicio; una racha sí", async () => {
   const { api, mem } = make({ state: online, fetchImpl: async () => { throw new Error("boom"); } });
-  const r = await api(req("/api/jobs/0123456789abcdef"));
-  assert.equal(r.status, 503);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await api(req("/api/jobs/0123456789abcdef"))).status, 503);
+    assert.equal(mem.get("server").status, "online", `fallo ${i}: sigue online`);
+  }
+  assert.equal((await api(req("/api/jobs/0123456789abcdef"))).status, 503);
   assert.equal(mem.get("server").status, "offline");
   const { api: api2, mem: mem2 } = make({ state: online, fetchImpl: async () => new Response("", { status: 530 }) });
-  assert.equal((await api2(req("/api/jobs/0123456789abcdef"))).status, 503);
+  for (let i = 0; i < 4; i++) assert.equal((await api2(req("/api/jobs/0123456789abcdef"))).status, 503);
   assert.equal(mem2.get("server").status, "offline");
+});
+
+test("tras un fallo suelto, una respuesta buena reinicia la racha", async () => {
+  let n = 0;
+  const { api, mem } = make({ state: online, fetchImpl: async () => { n++; if (n <= 2) throw new Error("boom"); return jres(200, { id: "x", status: "PROCESSING" }); } });
+  // GET: se reintenta una vez; el 1.º intento y su reintento fallan (cuenta 1 fallo), el siguiente va bien
+  assert.equal((await api(req("/api/jobs/0123456789abcdef"))).status, 503);
+  assert.equal(mem.get("server").fails, 1);
+  assert.equal((await api(req("/api/jobs/0123456789abcdef"))).status, 200);
+  assert.equal(mem.get("server").fails, 0);
+  assert.equal(mem.get("server").status, "online");
 });
 
 test("un 404 del PC (trabajo inexistente) no apaga el estado", async () => {
