@@ -138,13 +138,13 @@ export component SettingsView inherits ScrollView {
                 Row2 { label: "Encendido"; value: App.ds-uptime; }
                 Row2 { label: "API pública"; value: App.ds-public-url; }
             }
-            DsClient { }
-            Text { text: "Conexión (con el servidor apagado)"; color: Theme.dim; font-size: 12px; }
+            Text { text: "Conexión (se edita con el servidor apagado). Las dos últimas claves solo hacen falta si lo enciendes en este PC."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
             LineEdit { placeholder-text: "https://tu-sitio.netlify.app"; text <=> App.ds-netlify-url; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             LineEdit { placeholder-text: "API key"; input-type: password; text <=> App.ds-api-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             LineEdit { placeholder-text: "Secreto del puente (BRIDGE_SECRET)"; input-type: password; text <=> App.ds-bridge-secret; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             LineEdit { placeholder-text: "Clave de registro (REGISTER_KEY)"; input-type: password; text <=> App.ds-register-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             Text { text: "Tu ordenador solo ofrece el servicio mientras esté encendido aquí. Al detenerlo o cerrar la app queda desconectado del todo y nada se reconecta solo."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+            DsClient { }
         }
 
         Card {

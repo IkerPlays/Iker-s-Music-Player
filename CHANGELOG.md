@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- PC: en «Servidor de descargas» los campos de conexión van arriba y el buscador debajo, con una explicación de qué claves hacen falta en cada caso.
+- 3DS: avisa cuando termina de bajar una o varias canciones.
 
 - 3DS: las descargas ya no pierden canciones puestas en cola mientras se busca u otra baja está en marcha, no se quedan esperando con respuestas raras del servidor, y respetan el formato que manda el servidor.
 - Android 8 y 9: ahora la app pide el permiso de escritura que necesita para guardar lo que bajas.

@@ -292,6 +292,11 @@ static void take_downloads(void)
         }
         free(paths);
         if (grew) refresh_list();
+        if (n > 0) {
+            char text[96];
+            snprintf(text, sizeof(text), n == 1 ? "Canción descargada" : "%d canciones descargadas", n);
+            say(text);
+        }
     }
     char name[PL_NAME];
     char **paths;
