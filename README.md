@@ -8,6 +8,8 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 - Sigue sonando en segundo plano.
 - Carátulas: si la canción no trae la suya, se busca en Internet (iTunes) y se guarda; se puede desactivar en Ajustes.
 - Ecualizador, temporizador, favoritas, cola, playlists (crear, renombrar, borrar) y orden de las listas (original, título, artista, recientes).
+- Playlists en M3U: en PC se exportan a `.m3u8` y se abren `.m3u`/`.m3u8` de otros reproductores. La búsqueda de la biblioteca no depende del orden de las palabras.
+- Descargas desde tu propio servidor (PC, Android y 3DS): busca en Spotify o pega un enlace. Ver «Servidor de descargas».
 - La biblioteca se recuerda entre sesiones: abre al instante y solo relee los archivos que cambian.
 - Actualizaciones: canal estable automático y devbuilds opcionales.
 
@@ -35,6 +37,10 @@ con ffmpeg y deno. La primera vez la app descarga el «paquete de importación»
 comprueba su SHA-256. Las canciones quedan en `Importadas/` dentro de tu carpeta de música, en MP3.
 Para actualizar el paquete: sube el número de `importer/VERSION` y el de `PACK_TAG` en `src/importer.rs`.
 Úsalo solo con música a la que tengas derecho y respetando los términos de cada plataforma.
+
+## Servidor de descargas
+
+Un servidor que enciendes tú, a mano, en tu PC (START/STOP en Ajustes) y al que se conectan la app de PC, Android y 3DS a través de una API en Netlify con API key. Guía completa paso a paso en [`download-server/README.md`](download-server/README.md). Con el servidor apagado tu PC no ofrece nada y nada se reconecta solo.
 
 ## Nintendo 3DS
 

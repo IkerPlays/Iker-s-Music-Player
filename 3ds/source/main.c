@@ -89,17 +89,25 @@ static float approach(float value, float goal, float speed)
 
 /* ---- lista y cola ---- */
 
-static bool contains(const char *text, const char *needle)
+/* El filtro normalizado (sin tildes ni mayúsculas); se calcula una vez por reconstrucción de la lista. */
+static char needle[96];
+
+/* Todas las palabras del filtro tienen que aparecer, en cualquier orden, entre título, artista y ruta. */
+static bool matches_filter(const Song *s)
 {
-    char a[320], b[96];
-    text_normalize(text, a, sizeof(a));
-    text_normalize(needle, b, sizeof(b));
-    return strstr(a, b) != NULL;
+    char text[PATH_LEN + 200], norm[PATH_LEN + 200], words[sizeof(needle)];
+    snprintf(text, sizeof(text), "%s %s %s", s->title, s->artist, s->path);
+    text_normalize(text, norm, sizeof(norm));
+    snprintf(words, sizeof(words), "%s", needle);
+    for (char *save = NULL, *w = strtok_r(words, " ", &save); w; w = strtok_r(NULL, " ", &save))
+        if (!strstr(norm, w)) return false;
+    return true;
 }
 
 static void rebuild_list(void)
 {
     listCount = 0;
+    text_normalize(filter, needle, sizeof(needle));
     if (activePl >= 0 && activePl < g_playlistCount) {
         /* Una playlist se muestra en su propio orden y solo con las canciones que siguen en la tarjeta. */
         Playlist *p = &g_playlists[activePl];
@@ -109,7 +117,7 @@ static void rebuild_list(void)
             if (onlyFavorites && !g_songs[i].favorite) continue;
             if (*filter) {
                 library_tags(i);
-                if (!contains(g_songs[i].title, filter) && !contains(g_songs[i].artist, filter) && !contains(g_songs[i].path, filter)) continue;
+                if (!matches_filter(&g_songs[i])) continue;
             }
             list[listCount++] = i;
         }
@@ -122,7 +130,7 @@ static void rebuild_list(void)
         if (onlyFavorites && !s->favorite) continue;
         if (*filter) {
             library_tags(i);
-            if (!contains(s->title, filter) && !contains(s->artist, filter) && !contains(s->path, filter)) continue;
+            if (!matches_filter(s)) continue;
         }
         list[listCount++] = i;
     }

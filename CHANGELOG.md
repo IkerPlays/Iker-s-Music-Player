@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.8 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- 3DS: el buscador de canciones también encuentra las palabras en cualquier orden y busca en título, artista y ruta a la vez.
 
 - Arreglo: el buscador de Spotify del servidor de descargas (`spotsearch`) no arrancaba por faltarle dependencias dentro del paquete. Ahora se compila como spotDL y el CI lo comprueba antes de publicar. El paquete de herramientas pasa a la versión 4 (se vuelve a descargar una vez).
 - Búsqueda de la biblioteca: ya no importa el orden de las palabras («eilish bad» encuentra «bad guy – Billie Eilish») y también mira el nombre del archivo.
