@@ -353,6 +353,15 @@ export component AppWindow inherits Window {
                         if App.import-busy: Chip { text: "Cancelar"; clicked => { App.import-cancel(); } }
                     }
                 }
+                if App.import-tools == 2 && !App.import-busy: VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "Cookies de YouTube (opcional, solo si YouTube pide iniciar sesión)"; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+                    LineEdit {
+                        placeholder-text: "Ruta de un archivo cookies.txt";
+                        text <=> App.import-cookies;
+                        accepted => { App.settings-changed(); }
+                    }
+                }
                 if App.import-progress >= 0: Rectangle {
                     height: 6px;
                     border-radius: 3px;

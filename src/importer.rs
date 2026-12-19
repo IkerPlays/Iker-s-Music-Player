@@ -248,6 +248,8 @@ pub struct Imported {
 pub struct Request {
     pub source: Source,
     pub url: String,
+    /// cookies.txt opcional (YouTube a veces exige iniciar sesión).
+    pub cookies: Option<PathBuf>,
     /// Carpeta donde se guardan las importaciones.
     pub out_root: PathBuf,
 }
@@ -436,7 +438,18 @@ fn run_wait(
     Ok(Finished { code, out, tail })
 }
 
+/// YouTube exige iniciar sesión (muy típico desde servidores o con muchas peticiones).
+fn needs_login(f: &Finished) -> bool {
+    f.tail.iter().chain(std::iter::once(&f.out)).any(|l| {
+        let l = l.to_lowercase();
+        l.contains("authentication required") || l.contains("sign in to confirm") || l.contains("not a bot") || l.contains("provide a cookies") || l.contains("cookies.txt")
+    })
+}
+
 fn explain(f: &Finished, what: &str) -> String {
+    if needs_login(f) {
+        return "YouTube pide iniciar sesión para bajar este audio. Exporta tus cookies (extensión «Get cookies.txt LOCALLY») y pon la ruta del archivo en «Cookies de YouTube» de este panel. Mejor con una cuenta secundaria.".to_string();
+    }
     let last: Vec<&str> = f.tail.iter().rev().take(3).map(String::as_str).collect::<Vec<_>>().into_iter().rev().collect();
     let hint = if last.is_empty() { String::new() } else { format!(" ({})", last.join(" · ")) };
     format!("{what}{hint}")
@@ -497,6 +510,9 @@ fn run_spotify(tools: &Tools, req: &Request, cancel: &AtomicBool, report: &mut d
     report(Update::Status("Leyendo la lista de Spotify…".into()));
     let mut cmd = command(tools, "spotdl", &req.out_root);
     cmd.args(["save", &req.url, "--save-file"]).arg(&list_file).args(["--ffmpeg", &ffmpeg]);
+    if let Some(c) = &req.cookies {
+        cmd.arg("--cookie-file").arg(c);
+    }
     let done = run_wait(cmd, cancel, Duration::from_secs(240), 0, report, &mut || 0)?;
     let songs: Vec<SpotSong> = std::fs::read_to_string(&list_file)
         .ok()
@@ -529,8 +545,11 @@ fn run_spotify(tools: &Tools, req: &Request, cancel: &AtomicBool, report: &mut d
         "skip",
         "--output",
         "{list-position} - {artists} - {title}.{output-ext}",
-        "--lyrics",
     ]);
+    if let Some(c) = &req.cookies {
+        cmd.arg("--cookie-file").arg(c);
+    }
+    cmd.arg("--lyrics");
     let d2 = dir.clone();
     let result = run_wait(cmd, cancel, Duration::from_secs(600), total, report, &mut || audio_files(&d2).len());
     let _ = std::fs::remove_file(&list_file);
@@ -566,6 +585,9 @@ fn run_ytmusic(tools: &Tools, req: &Request, cancel: &AtomicBool, report: &mut d
     report(Update::Status("Leyendo la lista de YouTube Music…".into()));
     let mut cmd = command(tools, "yubal", &base);
     cmd.args(["meta", &req.url, "--json"]);
+    if let Some(c) = &req.cookies {
+        cmd.arg("--cookies").arg(c);
+    }
     let meta = run_wait(cmd, cancel, Duration::from_secs(240), 0, report, &mut || 0)?;
     let tracks = parse_meta(&meta.out);
     if meta.code != 0 || tracks.is_empty() {
@@ -578,6 +600,9 @@ fn run_ytmusic(tools: &Tools, req: &Request, cancel: &AtomicBool, report: &mut d
     let started = std::time::SystemTime::now() - Duration::from_secs(2);
     let mut cmd = command(tools, "yubal", &base);
     cmd.args(["download", &req.url]).arg(&base).args(["--codec", AUDIO, "--no-replaygain"]);
+    if let Some(c) = &req.cookies {
+        cmd.arg("--cookies").arg(c);
+    }
     let b2 = base.clone();
     let finished = run_wait(cmd, cancel, Duration::from_secs(600), total, report, &mut || {
         audio_files(&b2).iter().filter(|(_, m)| *m >= started).count()
@@ -796,7 +821,7 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
         #[test]
         fn spotify_flow_orders_by_playlist_position() {
             let (data, tools) = setup("sp", r#"touch "2 - Y - B.mp3" "1 - X - A.mp3""#);
-            let req = Request { source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
+            let req = Request { cookies: None, source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
             let mut seen = Vec::new();
             let r = run(&tools, &req, &AtomicBool::new(false), &mut |u| seen.push(format!("{u:?}"))).unwrap();
             assert_eq!((r.name.as_str(), r.total, r.files.len()), ("Mi: lista", 2, 2));
@@ -809,7 +834,7 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
         #[test]
         fn youtube_flow_uses_m3u_order() {
             let (data, tools) = setup("yt", "true");
-            let req = Request { source: Source::YtMusic, url: "https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf".into(), out_root: data.join("out") };
+            let req = Request { cookies: None, source: Source::YtMusic, url: "https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf".into(), out_root: data.join("out") };
             let r = run(&tools, &req, &AtomicBool::new(false), &mut |_| {}).unwrap();
             assert_eq!((r.name.as_str(), r.total, r.files.len()), ("Mi lista yt", 2, 2));
             assert!(r.files[0].ends_with("02 - Dos.mp3") && r.files[1].ends_with("01 - Uno.mp3"));
@@ -819,7 +844,7 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
         #[test]
         fn cancel_kills_the_whole_process_group() {
             let (data, tools) = setup("cancel", "sleep 60");
-            let req = Request { source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
+            let req = Request { cookies: None, source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
             let cancel = Arc::new(AtomicBool::new(false));
             let c2 = cancel.clone();
             std::thread::spawn(move || {
@@ -834,10 +859,31 @@ printf '#EXTM3U\n../Art/2020 - Disco/02 - Dos.mp3\n../Art/2020 - Disco/01 - Uno.
         }
 
         #[test]
+        fn youtube_login_wall_gets_a_clear_message() {
+            let (data, tools) = setup("login", "echo 'AudioProviderError: Sign in to confirm you are not a bot' >&2");
+            let req = Request { cookies: None, source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
+            let e = run(&tools, &req, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+            assert!(e.contains("cookies") && e.contains("iniciar sesión"), "{e}");
+            let _ = std::fs::remove_dir_all(&data);
+        }
+
+        #[test]
+        fn cookies_are_passed_to_both_tools() {
+            let (data, tools) = setup("cookies", r#"echo "$@" > args.txt; touch "1 - X - A.mp3""#);
+            let cookies = data.join("c.txt");
+            std::fs::write(&cookies, "# Netscape").unwrap();
+            let req = Request { cookies: Some(cookies.clone()), source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
+            run(&tools, &req, &AtomicBool::new(false), &mut |_| {}).unwrap();
+            let args = std::fs::read_to_string(data.join("out").join("Mi_ lista").join("args.txt")).unwrap();
+            assert!(args.contains("--cookie-file") && args.contains(&*cookies.to_string_lossy()), "{args}");
+            let _ = std::fs::remove_dir_all(&data);
+        }
+
+        #[test]
         fn failure_is_explained() {
             let (data, tools) = setup("fail", "true");
             std::fs::write(tools.dir.join("spotdl"), "#!/bin/sh\necho 'Playlist privada' >&2\nexit 1\n").unwrap();
-            let req = Request { source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
+            let req = Request { cookies: None, source: Source::Spotify, url: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M".into(), out_root: data.join("out") };
             let e = run(&tools, &req, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
             assert!(e.contains("pública") && e.contains("Playlist privada"), "{e}");
             let _ = std::fs::remove_dir_all(&data);

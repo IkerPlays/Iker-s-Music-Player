@@ -25,6 +25,8 @@ pub struct Settings {
     pub accent_from_cover: bool,
     /// 0 = como viene, 1 = título, 2 = artista, 3 = recientes.
     pub sort_mode: u8,
+    /// Archivo cookies.txt opcional para importar de YouTube cuando pide iniciar sesión.
+    pub import_cookies: String,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             skipped_version: String::new(),
             accent_from_cover: true,
             sort_mode: 0,
+            import_cookies: String::new(),
         }
     }
 }
@@ -56,6 +59,7 @@ impl Settings {
     pub fn sanitized(mut self) -> Self {
         let d = Settings::default();
         self.sort_mode = self.sort_mode.min(3);
+        self.import_cookies = self.import_cookies.trim().trim_matches('"').to_string();
         self.volume = if self.volume.is_finite() { self.volume.clamp(0.0, 1.0) } else { d.volume };
         for g in &mut self.eq {
             *g = if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 };

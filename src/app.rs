@@ -525,7 +525,20 @@ impl App {
             }
             return self.set_import_status("Primero descarga las herramientas.", -1.0);
         }
-        let req = importer::Request { source, url, out_root: self.import_root() };
+        if let Some(w) = self.window.upgrade() {
+            let typed = w.global::<ui::App>().get_import_cookies().trim().trim_matches('"').to_string();
+            if typed != self.settings.import_cookies {
+                self.settings.import_cookies = typed;
+                self.save_settings();
+            }
+        }
+        let cookies = Some(self.settings.import_cookies.clone())
+            .filter(|c| !c.is_empty())
+            .map(PathBuf::from);
+        if cookies.as_ref().is_some_and(|c| !c.is_file()) {
+            return self.set_import_status("No encuentro el archivo de cookies. Revisa la ruta o déjala vacía.", -1.0);
+        }
+        let req = importer::Request { source, url, cookies, out_root: self.import_root() };
         self.import.busy = true;
         self.import.cancel = Arc::new(AtomicBool::new(false));
         if let Some(w) = self.window.upgrade() {
@@ -692,6 +705,7 @@ impl App {
         g.set_netease(s.netease);
         g.set_lyrica_url(s.lyrica_url.as_str().into());
         g.set_acoustid_key(s.acoustid_key.as_str().into());
+        g.set_import_cookies(s.import_cookies.as_str().into());
         let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
         g.set_playlist_names(ModelRc::new(VecModel::from(names)));
         g.set_karaoke(s.karaoke);
@@ -1381,6 +1395,7 @@ impl Controller {
                 a.settings.netease = g.get_netease();
                 a.settings.lyrica_url = g.get_lyrica_url().to_string();
                 a.settings.acoustid_key = g.get_acoustid_key().trim().to_string();
+                a.settings.import_cookies = g.get_import_cookies().trim().trim_matches('"').to_string();
                 a.settings.karaoke = g.get_karaoke();
                 a.settings.gpu = g.get_gpu();
                 a.settings.animations = g.get_animations();
