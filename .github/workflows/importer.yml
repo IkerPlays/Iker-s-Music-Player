@@ -1,0 +1,139 @@
+name: Paquete de importación
+
+# Compila spotDL, Yubal, ffmpeg y deno en un zip por sistema y lo publica como release «importer-N».
+# La app lo descarga sola cuando el usuario pulsa «Instalar» en Importar playlists.
+# Para publicar una versión nueva del paquete: sube el número de importer/VERSION.
+on:
+  push:
+    branches: [main]
+    paths: [importer/**, .github/workflows/importer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: importer
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+            ext: ""
+            deno: deno-x86_64-unknown-linux-gnu.zip
+            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz
+          - os: windows-latest
+            name: windows-x86_64
+            ext: ".exe"
+            deno: deno-x86_64-pc-windows-msvc.zip
+            ffmpeg: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Fuentes
+        run: |
+          set -a; . importer/pins.env; set +a
+          git clone "$SPOTDL_REPO" src/spotdl && git -C src/spotdl checkout "$SPOTDL_REF"
+          git clone "$YUBAL_REPO" src/yubal && git -C src/yubal checkout "$YUBAL_REF"
+      - name: Compilar spotDL
+        run: |
+          cd src/spotdl
+          python -m pip install -q --upgrade pip
+          python -m pip install -q . pyinstaller
+          python scripts/build.py
+          mkdir -p ../../pack
+          cp dist/spotdl-* ../../pack/spotdl${{ matrix.ext }}
+      - name: Compilar Yubal
+        run: |
+          python -m venv yvenv
+          if [ -d yvenv/Scripts ]; then . yvenv/Scripts/activate; else . yvenv/bin/activate; fi
+          python -m pip install -q --upgrade pip
+          python -m pip install -q ./src/yubal/packages/yubal "typer>=0.21.1" "rich>=13" pyinstaller
+          cp importer/yubal_entry.py yubal_entry.py
+          pyinstaller --onefile --name yubal --collect-all yt_dlp --collect-all ytmusicapi --collect-all yubal \
+            --collect-all typer --collect-all rich --collect-all mediafile --collect-all rapidfuzz yubal_entry.py
+          cp dist/yubal${{ matrix.ext }} pack/yubal${{ matrix.ext }}
+      - name: ffmpeg y deno
+        run: |
+          mkdir -p dl && cd dl
+          curl -fsSL -o ffmpeg-pkg "${{ matrix.ffmpeg }}"
+          curl -fsSL -o deno.zip "https://github.com/denoland/deno/releases/latest/download/${{ matrix.deno }}"
+          python - <<'PY'
+          import shutil, tarfile, zipfile, sys
+          from pathlib import Path
+          out = Path("../pack")
+          ext = "${{ matrix.ext }}"
+          if ext:
+              z = zipfile.ZipFile("ffmpeg-pkg")
+              name = next(n for n in z.namelist() if n.endswith("/bin/ffmpeg.exe"))
+              (out / "ffmpeg.exe").write_bytes(z.read(name))
+          else:
+              t = tarfile.open("ffmpeg-pkg")
+              m = next(m for m in t.getmembers() if m.name.endswith("/bin/ffmpeg"))
+              (out / "ffmpeg").write_bytes(t.extractfile(m).read())
+          zipfile.ZipFile("deno.zip").extract("deno" + ext, out)
+          PY
+          cp ../importer/LICENSES.txt ../pack/
+          chmod +x ../pack/* 2>/dev/null || true
+      - name: Comprobar que arrancan
+        run: |
+          cd pack
+          ./spotdl${{ matrix.ext }} --version
+          ./yubal${{ matrix.ext }} version
+          ./ffmpeg${{ matrix.ext }} -version | head -1
+          ./deno${{ matrix.ext }} --version | head -1
+      - name: Prueba real, una canción de cada servicio
+        continue-on-error: true
+        run: |
+          set +e
+          export PATH="$PWD/pack:$PATH"
+          mkdir -p probe/sp probe/yt
+          echo "::group::spotdl"
+          timeout 300 pack/spotdl${{ matrix.ext }} download "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8" \
+            --ffmpeg "$PWD/pack/ffmpeg${{ matrix.ext }}" --format mp3 --output "probe/sp/{artists} - {title}.{output-ext}" 2>&1 | tail -n 25
+          echo "::endgroup::"
+          echo "::group::yubal"
+          timeout 300 pack/yubal${{ matrix.ext }} download "https://music.youtube.com/watch?v=dQw4w9WgXcQ" probe/yt --codec mp3 --no-replaygain 2>&1 | tail -n 25
+          echo "::endgroup::"
+          find probe -type f | head -20
+          n_sp=$(find probe/sp -name '*.mp3' | wc -l); n_yt=$(find probe/yt -name '*.mp3' | wc -l)
+          echo "::notice::spotdl mp3=$n_sp yubal mp3=$n_yt (${{ matrix.name }})"
+      - name: Zip
+        run: python importer/pack.py pack "IkersMusic-importer-${{ matrix.name }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: importer-${{ matrix.name }}
+          path: IkersMusic-importer-${{ matrix.name }}.zip*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="importer-$(tr -d ' \r\n' < importer/VERSION)"
+          notes="Paquete de importación (spotDL, Yubal, ffmpeg y deno). Lo descarga la app sola; no hace falta instalar nada a mano."
+          # prerelease y sin «latest» para que no se confunda con una versión de la app
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" out/* --clobber
+          else
+            gh release create "$tag" out/* --title "Paquete de importación $tag" --notes "$notes" --prerelease --latest=false
+          fi

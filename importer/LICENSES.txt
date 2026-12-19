@@ -1,0 +1,12 @@
+Paquete de importación de Iker's Music Player
+=============================================
+
+Este paquete reúne programas de terceros, sin modificar, compilados desde sus repositorios oficiales:
+
+- spotDL (MIT)  https://github.com/spotdl/spotify-downloader
+- Yubal (MIT)   https://github.com/guillevc/yubal
+- yt-dlp (Unlicense) y ytmusicapi (MIT), usados por los dos anteriores
+- FFmpeg (GPL v3, compilación de BtbN) https://github.com/BtbN/FFmpeg-Builds
+- Deno (MIT)    https://github.com/denoland/deno
+
+Úsalos solo con música a la que tengas derecho y respetando los términos de las plataformas.
