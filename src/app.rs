@@ -2,6 +2,7 @@
 
 use crate::core::queue::Repeat;
 use crate::core::{lrc, matching};
+use crate::importer;
 use crate::library::{self, Track};
 use crate::lyrics::{self, Lyrics};
 use crate::platform::{Event, Platform};
@@ -13,7 +14,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 enum Msg {
@@ -24,6 +27,18 @@ enum Msg {
     Update(Result<Option<Update>, String>, bool),
     UpdateProgress(f32),
     UpdateReady(Result<PathBuf, String>),
+    ImportInstall(f32),
+    ImportTools(Result<(), String>),
+    ImportUpdate(importer::Update),
+    ImportDone(Result<importer::Imported, String>),
+}
+
+/// Importación de una playlist en marcha o a medio terminar.
+struct Import {
+    cancel: Arc<AtomicBool>,
+    busy: bool,
+    /// Lo descargado, a la espera de que el escaneo vea los archivos para crear la playlist.
+    pending: Option<(importer::Imported, u8)>,
 }
 
 struct App {
@@ -63,6 +78,7 @@ struct App {
     busy_updating: bool,
     restored: bool,
     cover_for: Option<String>,
+    import: Import,
     pub quit: bool,
 }
 
@@ -471,6 +487,98 @@ impl App {
         });
     }
 
+    fn import_tools(&self) -> importer::Tools {
+        importer::Tools::new(&self.data)
+    }
+
+    fn set_import_status(&self, status: &str, progress: f32) {
+        if let Some(w) = self.window.upgrade() {
+            let g = w.global::<ui::App>();
+            g.set_import_status(status.into());
+            g.set_import_progress(progress);
+        }
+    }
+
+    /// Carpeta donde caen las importaciones: dentro de una carpeta de música para que se escanee sola.
+    fn import_root(&mut self) -> PathBuf {
+        if let Some(first) = self.settings.folders.first() {
+            return PathBuf::from(first).join("Importadas");
+        }
+        let root = self.data.join("importadas");
+        self.settings.folders.push(root.to_string_lossy().into_owned());
+        self.save_settings();
+        self.apply_settings();
+        root
+    }
+
+    fn start_import(&mut self, input: &str) {
+        if self.import.busy {
+            return;
+        }
+        let (source, url) = match importer::detect(input) {
+            Ok(x) => x,
+            Err(e) => return self.set_import_status(&e, -1.0),
+        };
+        if !self.import_tools().ready() {
+            if let Some(w) = self.window.upgrade() {
+                w.global::<ui::App>().set_import_tools(0);
+            }
+            return self.set_import_status("Primero descarga las herramientas.", -1.0);
+        }
+        let req = importer::Request { source, url, out_root: self.import_root() };
+        self.import.busy = true;
+        self.import.cancel = Arc::new(AtomicBool::new(false));
+        if let Some(w) = self.window.upgrade() {
+            let g = w.global::<ui::App>();
+            g.set_import_busy(true);
+            g.set_import_log("".into());
+        }
+        self.set_import_status(&format!("Empezando con {}…", source.label()), -1.0);
+        let (tx, data, cancel) = (self.tx.clone(), self.data.clone(), self.import.cancel.clone());
+        std::thread::spawn(move || {
+            let tools = importer::Tools::new(&data);
+            let progress = tx.clone();
+            let result = importer::run(&tools, &req, &cancel, &mut |u| {
+                let _ = progress.send(Msg::ImportUpdate(u));
+            });
+            let _ = tx.send(Msg::ImportDone(result));
+        });
+    }
+
+    /// Cuando el escaneo ya ve los archivos descargados, crea la playlist con su orden.
+    fn finish_import(&mut self) {
+        let Some((imp, tries)) = self.import.pending.take() else { return };
+        let ids: HashMap<String, &Track> = self.tracks.iter().map(|t| (importer::path_key(&t.id), t)).collect();
+        let keys: Vec<String> = imp
+            .files
+            .iter()
+            .filter_map(|f| ids.get(&importer::path_key(&f.to_string_lossy())).map(|t| t.key()))
+            .collect();
+        if keys.is_empty() && tries < 2 {
+            self.import.pending = Some((imp, tries + 1));
+            self.scan();
+            return;
+        }
+        if keys.is_empty() {
+            self.set_import_status("Se descargó, pero la biblioteca no encontró las canciones. Revisa tus carpetas de música.", -1.0);
+            return;
+        }
+        let base: String = imp.name.chars().take(60).collect();
+        let mut name = base.clone();
+        let mut n = 2;
+        while self.session.playlists.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+            name = format!("{base} ({n})");
+            n += 1;
+        }
+        let count = keys.len();
+        self.session.playlists.push(settings::Playlist { name: name.clone(), keys });
+        self.playlists_changed();
+        let missing = imp.total.saturating_sub(count);
+        let note = if missing > 0 { format!(" · {missing} no se pudieron descargar") } else { String::new() };
+        self.set_import_status(&format!("Listo: «{name}» con {}{note}", count_text(count)), 1.0);
+        self.toast(&format!("Importada «{name}» ({})", count_text(count)));
+    }
+
     fn duration(&mut self) -> f64 {
         self.platform.player().state().duration
     }
@@ -613,12 +721,48 @@ impl App {
         let Some(w) = self.window.upgrade() else { return };
         let g = w.global::<ui::App>();
         match msg {
+            Msg::ImportInstall(p) => {
+                g.set_import_status(format!("Descargando herramientas… {} %", (p * 100.0).round() as i32).into());
+                g.set_import_progress(p);
+            }
+            Msg::ImportTools(r) => match r {
+                Ok(()) => {
+                    g.set_import_tools(2);
+                    self.set_import_status("Listo. Pega la dirección de tu playlist.", -1.0);
+                }
+                Err(e) => {
+                    g.set_import_tools(0);
+                    self.set_import_status(&e, -1.0);
+                }
+            },
+            Msg::ImportUpdate(u) => match u {
+                importer::Update::Status(s) => g.set_import_status(s.into()),
+                importer::Update::Progress { done, total } => {
+                    g.set_import_progress(if total == 0 { -1.0 } else { done as f32 / total as f32 });
+                    g.set_import_status(format!("Descargando… {done} de {total}").into());
+                }
+                importer::Update::Log(l) => g.set_import_log(l.chars().take(140).collect::<String>().into()),
+            },
+            Msg::ImportDone(r) => {
+                self.import.busy = false;
+                g.set_import_busy(false);
+                g.set_import_log("".into());
+                match r {
+                    Ok(imp) => {
+                        self.set_import_status("Añadiendo a tu biblioteca…", 1.0);
+                        self.import.pending = Some((imp, 0));
+                        self.scan();
+                    }
+                    Err(e) => self.set_import_status(&e, -1.0),
+                }
+            }
             Msg::Library(t) => {
                 // La biblioteca se recuerda: la próxima vez la lista sale al instante y solo se leen
                 // las etiquetas de los archivos nuevos o cambiados.
                 let local: Vec<&Track> = t.iter().filter(|x| x.source == "local").collect();
                 settings::save(&self.path("biblioteca.json"), &local);
                 self.set_library(t);
+                self.finish_import();
             }
             Msg::Art(id, art) => {
                 if self.current.as_ref() != Some(&id) {
@@ -745,7 +889,11 @@ impl App {
     fn back(&mut self) {
         let Some(w) = self.window.upgrade() else { return };
         let g = w.global::<ui::App>();
-        if g.get_open() {
+        if g.get_import_open() {
+            if !g.get_import_busy() && g.get_import_tools() != 1 {
+                g.set_import_open(false);
+            }
+        } else if g.get_open() {
             g.set_open(false);
         } else if !self.group.is_empty() {
             self.group.clear();
@@ -911,6 +1059,7 @@ impl Controller {
             busy_updating: false,
             restored: false,
             cover_for: None,
+            import: Import { cancel: Arc::new(AtomicBool::new(false)), busy: false, pending: None },
             quit: false,
         };
         app.last_volumes = app.platform.volumes_signature();
@@ -918,6 +1067,8 @@ impl Controller {
         app.platform.player().set_volume(volume);
         app.platform.player().set_eq(eq);
         app.apply_settings();
+        g.set_import_tools(if importer::Tools::platform().is_none() { 3 } else if app.import_tools().ready() { 2 } else { 0 });
+        g.set_import_progress(-1.0);
         let cached: Vec<Track> = settings::load(&app.path("biblioteca.json"));
         if !cached.is_empty() {
             app.set_library(cached.into_iter().filter(|t| t.source == "local").collect());
@@ -1182,6 +1333,35 @@ impl Controller {
             if let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() {
                 a.find_lyrics(&t, None, true);
             }
+        });
+        on!(on_import_start, |a, url: SharedString| { a.start_import(&url); });
+        on!(on_import_cancel, |a| { a.import.cancel.store(true, Ordering::Relaxed); });
+        on!(on_import_install, |a| {
+            let Some(w) = a.window.upgrade() else { return };
+            let g = w.global::<ui::App>();
+            if g.get_import_tools() == 1 {
+                return;
+            }
+            g.set_import_tools(1);
+            a.set_import_status("Descargando herramientas… 0 %", 0.0);
+            let (tx, data) = (a.tx.clone(), a.data.clone());
+            std::thread::spawn(move || {
+                let progress = tx.clone();
+                let r = importer::Tools::new(&data).install(&mut |p| {
+                    let _ = progress.send(Msg::ImportInstall(p));
+                });
+                let _ = tx.send(Msg::ImportTools(r));
+            });
+        });
+        on!(on_import_remove_tools, |a| {
+            if a.import.busy {
+                return;
+            }
+            a.import_tools().remove();
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_import_tools(0);
+            }
+            a.set_import_status("Herramientas borradas.", -1.0);
         });
         on!(on_add_folder, |a| { a.platform.pick_folder(); });
         on!(on_remove_folder, |a, i: i32| {

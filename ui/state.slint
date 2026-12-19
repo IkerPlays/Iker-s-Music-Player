@@ -38,6 +38,20 @@ export global App {
     callback play-next(string);
     callback enqueue(string);
 
+    // Importar playlists de Spotify / YouTube Music (solo PC).
+    in-out property <bool> import-open;
+    in property <bool> import-busy;
+    // 0 sin instalar · 1 instalando · 2 listas · 3 no disponible en este sistema
+    in-out property <int> import-tools;
+    in property <string> import-status;
+    in property <string> import-log;
+    // De 0 a 1; negativo = sin medir.
+    in property <float> import-progress: -1;
+    callback import-start(string);
+    callback import-cancel();
+    callback import-install();
+    callback import-remove-tools();
+
     in property <[string]> playlist-names;
     // Canción que se está añadiendo a una playlist (vacío = selector cerrado).
     in-out property <string> picker-id;

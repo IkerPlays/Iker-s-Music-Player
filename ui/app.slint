@@ -199,6 +199,7 @@ export component AppWindow inherits Window {
                     accepted(t) => { App.create-playlist(t); self.text = ""; }
                 }
                 VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-playlist(newname.text); newname.text = ""; } } }
+                if !App.android: VerticalLayout { alignment: center; Chip { text: "Importar"; clicked => { App.import-open = true; } } }
             }
             if App.view == 5 && App.group != "": HorizontalLayout {
                 padding-left: 12px;
@@ -303,6 +304,69 @@ export component AppWindow inherits Window {
                         accepted(t) => { App.create-and-add(App.picker-id, t); self.text = ""; }
                     }
                     VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-and-add(App.picker-id, fresh.text); fresh.text = ""; } } }
+                }
+            }
+        }
+    }
+
+    // Importar una playlist de Spotify o YouTube Music.
+    if App.import-open: Rectangle {
+        background: #000000b0;
+        TouchArea { clicked => { if (!App.import-busy) { App.import-open = false; } } }
+        Rectangle {
+            width: min(parent.width - 32px, 440px);
+            height: min(parent.height - 60px, importer-card.preferred-height + 32px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.raised;
+            border-radius: 22px;
+            drop-shadow-blur: 30px;
+            drop-shadow-color: #000000a0;
+            TouchArea { }
+            importer-card := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                Text { text: "Importar playlist"; color: Theme.text; font-size: 17px; font-weight: 800; }
+                Text {
+                    text: "Pega la dirección de una playlist, álbum o canción de Spotify o de YouTube Music. Tiene que ser pública (o «no listada») mientras se importa; después puedes volver a ponerla privada.";
+                    color: Theme.dim; font-size: 12px; wrap: word-wrap;
+                }
+                if App.import-tools == 3: Text { text: "Esta función no está disponible en este sistema."; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+                if App.import-tools == 0 || App.import-tools == 1: VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Hace falta un paquete con spotDL, Yubal, ffmpeg y deno. Se descarga una sola vez desde GitHub y se comprueba antes de usarlo.";
+                        color: Theme.text; font-size: 13px; wrap: word-wrap;
+                    }
+                    if App.import-tools == 0: HorizontalLayout { alignment: start; Chip { text: "Descargar herramientas"; active: true; clicked => { App.import-install(); } } }
+                }
+                if App.import-tools == 2: HorizontalLayout {
+                    spacing: 8px;
+                    link := LineEdit {
+                        placeholder-text: "https://open.spotify.com/playlist/…";
+                        enabled: !App.import-busy;
+                        accepted(t) => { App.import-start(t); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        if !App.import-busy: Chip { text: "Importar"; active: true; clicked => { App.import-start(link.text); } }
+                        if App.import-busy: Chip { text: "Cancelar"; clicked => { App.import-cancel(); } }
+                    }
+                }
+                if App.import-progress >= 0: Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #ffffff2a;
+                    Rectangle { x: 0; width: parent.width * clamp(App.import-progress, 0, 1); border-radius: 3px; background: Theme.accent; animate width { duration: Theme.mid; } }
+                }
+                if App.import-status != "": Text { text: App.import-status; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+                if App.import-log != "": Text { text: App.import-log; color: Theme.dim; font-size: 11px; wrap: word-wrap; overflow: elide; max-height: 40px; }
+                Text { text: "Úsalo solo con música a la que tengas derecho y respeta los términos de cada plataforma."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if App.import-tools == 2 && !App.import-busy: Chip { text: "Borrar herramientas"; clicked => { App.import-remove-tools(); } }
+                    if !App.import-busy && App.import-tools != 1: Chip { text: "Cerrar"; clicked => { App.import-open = false; } }
                 }
             }
         }
