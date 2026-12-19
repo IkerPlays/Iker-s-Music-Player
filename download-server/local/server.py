@@ -586,7 +586,7 @@ class Tunnel:
         if not exe.exists():
             raise RuntimeError("Falta cloudflared en el paquete de herramientas")
         self.state = "starting"
-        cmd = [str(exe), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.port}"]
+        cmd = [str(exe), "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{self.port}"]
         self.proc = popen(cmd, self.cfg.tools_dir, {**os.environ, "NO_COLOR": "1"})
         found = threading.Event()
 
@@ -744,9 +744,15 @@ class Bridge:
         raise RuntimeError(f"El túnel no responde ({last})")
 
     def _register(self, tunnel_url: str) -> None:
-        code, body = http_json(self.cfg.netlify_url + "/api/server/register", "POST",
-                               {"status": "online", "url": tunnel_url, "tools": self.tools},
-                               {"X-Register-Key": self.cfg.register_key}, timeout=30)
+        code, body = 0, {}
+        for attempt in range(8):  # el túnel nuevo tarda unos segundos en ser alcanzable desde fuera
+            code, body = http_json(self.cfg.netlify_url + "/api/server/register", "POST",
+                                   {"status": "online", "url": tunnel_url, "tools": self.tools},
+                                   {"X-Register-Key": self.cfg.register_key}, timeout=30)
+            if code != 502 or self._stopping:
+                break
+            self.step = f"Netlify aún no llega al túnel; reintento {attempt + 1} de 8"
+            time.sleep(4)
         if code != 200 or body.get("status") != "online":
             raise RuntimeError(f"Netlify no aceptó el registro (HTTP {code}: {body.get('error', 'sin detalle')})")
         self.registered = True

@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.13 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.14 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor de descargas: el túnel de Cloudflare usa HTTP/2 (TCP) en vez de QUIC (UDP), que muchas redes bloquean, y el registro en Netlify se reintenta hasta 8 veces si Netlify aún no llega al túnel.
+- Paquete de herramientas nuevo (importer-7): pulsa «Actualizar herramientas» en Importar playlist.
 
 - Servidor de descargas: si el DNS de tu PC no resuelve todavía la dirección del túnel (error getaddrinfo 11001), ya no se aborta el arranque; la comprobación la hace Netlify desde fuera y espera hasta 30 s.
 - Paquete de herramientas nuevo (importer-6): pulsa «Actualizar herramientas» en Importar playlist.

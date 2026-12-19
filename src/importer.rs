@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Versión del paquete; debe coincidir con `importer/VERSION` (el CI publica la release `importer-N`).
-pub const PACK_TAG: &str = "importer-6";
+pub const PACK_TAG: &str = "importer-7";
 const RELEASE_BASE: &str = "https://github.com/IkerPlays/Iker-s-Music-Player/releases/download/";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 const TOOLS: [&str; 7] = ["spotdl", "yubal", "ffmpeg", "deno", "ikers-bridge", "cloudflared", "spotsearch"];
