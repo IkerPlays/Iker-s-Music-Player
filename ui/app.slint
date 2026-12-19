@@ -186,6 +186,7 @@ export component AppWindow inherits Window {
                     Text { text: App.heading; color: Theme.text; font-size: 24px; font-weight: 900; overflow: elide; }
                     Text { text: App.scanning ? "Buscando música…" : App.count; color: Theme.dim; font-size: 12px; }
                 }
+                if App.view == 5 && App.group != "" && !App.android: VerticalLayout { alignment: center; Chip { text: "Exportar"; clicked => { App.export-playlist(); } } }
                 if App.view == 5 && App.group != "": VerticalLayout { alignment: center; Chip { text: "Borrar"; clicked => { App.delete-playlist(); } } }
                 if App.view < 6 && App.tracks.length > 0: VerticalLayout { alignment: center; IconButton { icon: Icons.shuffle; solid: true; tint: white; clicked => { App.shuffle-all(); } } }
             }
@@ -200,6 +201,7 @@ export component AppWindow inherits Window {
                 }
                 VerticalLayout { alignment: center; Chip { text: "Crear"; active: true; clicked => { App.create-playlist(newname.text); newname.text = ""; } } }
                 if !App.android: VerticalLayout { alignment: center; Chip { text: "Importar"; clicked => { App.import-open = true; } } }
+                if !App.android: VerticalLayout { alignment: center; Chip { text: "Abrir .m3u"; clicked => { App.import-m3u(); } } }
             }
             if App.view == 5 && App.group != "": HorizontalLayout {
                 padding-left: 12px;

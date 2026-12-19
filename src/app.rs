@@ -255,6 +255,72 @@ impl App {
     }
 
     /// Avisa a la interfaz de los nombres de playlist y guarda.
+    /// Guarda la playlist abierta como `.m3u8` para usarla en otros reproductores.
+    #[cfg(not(target_os = "android"))]
+    fn export_playlist(&mut self) {
+        let group = self.group.clone();
+        let Some(list) = self.session.playlists.iter().find(|p| p.name == group) else { return };
+        let by_key: HashMap<String, &Track> = self.tracks.iter().map(|t| (t.key(), t)).collect();
+        let found: Vec<&Track> = list.keys.iter().filter_map(|k| by_key.get(k).copied()).collect();
+        if found.is_empty() {
+            return self.toast("La playlist no tiene canciones disponibles");
+        }
+        let entries: Vec<crate::core::m3u::Entry> = found.iter().map(|t| crate::core::m3u::Entry { path: &t.id, title: &t.title, artist: &t.artist, seconds: t.duration }).collect();
+        let text = crate::core::m3u::export(&group, &entries);
+        let file = importer::safe_name(&group);
+        let Some(path) = rfd::FileDialog::new().set_title("Guardar playlist").set_file_name(format!("{file}.m3u8")).add_filter("Playlist", &["m3u8", "m3u"]).save_file() else { return };
+        match std::fs::write(&path, text) {
+            Ok(()) => self.toast(&format!("Playlist guardada ({})", count_text(found.len()))),
+            Err(e) => self.toast(&format!("No se pudo guardar: {e}")),
+        }
+    }
+
+    /// Lee un `.m3u`/`.m3u8` y crea una playlist con las canciones que ya están en la biblioteca.
+    #[cfg(not(target_os = "android"))]
+    fn import_m3u(&mut self) {
+        let Some(path) = rfd::FileDialog::new().set_title("Abrir playlist").add_filter("Playlist", &["m3u8", "m3u"]).pick_file() else { return };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) if b.len() <= 4 * 1024 * 1024 => b,
+            Ok(_) => return self.toast("El archivo es demasiado grande para ser una playlist"),
+            Err(e) => return self.toast(&format!("No se pudo leer: {e}")),
+        };
+        let lines = crate::core::m3u::parse(&String::from_utf8_lossy(&bytes));
+        let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        let by_path: HashMap<String, &Track> = self.tracks.iter().map(|t| (importer::path_key(&t.id), t)).collect();
+        let by_name: HashMap<&str, &Track> = self.tracks.iter().map(|t| (t.filename.as_str(), t)).collect();
+        let mut keys: Vec<String> = Vec::new();
+        for line in &lines {
+            let p = PathBuf::from(line.replace('\\', "/"));
+            let full = if p.is_absolute() { p } else { base.join(p) };
+            let track = by_path
+                .get(&importer::path_key(&full.to_string_lossy()))
+                .copied()
+                .or_else(|| full.file_name().and_then(|n| n.to_str()).and_then(|n| by_name.get(n).copied()));
+            if let Some(t) = track {
+                let k = t.key();
+                if !keys.contains(&k) {
+                    keys.push(k);
+                }
+            }
+        }
+        if keys.is_empty() {
+            return self.toast("Ninguna canción de esa lista está en tu biblioteca");
+        }
+        let base_name: String = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Importada").chars().take(60).collect();
+        let mut name = base_name.clone();
+        let mut n = 2;
+        while self.session.playlists.iter().any(|p| p.name.eq_ignore_ascii_case(&name)) {
+            name = format!("{base_name} ({n})");
+            n += 1;
+        }
+        let (found, total) = (keys.len(), lines.len());
+        self.session.playlists.push(settings::Playlist { name: name.clone(), keys });
+        self.playlists_changed();
+        let missing = total.saturating_sub(found);
+        let note = if missing > 0 { format!(" · {missing} no están en tu biblioteca") } else { String::new() };
+        self.toast(&format!("Importada «{name}» ({}){note}", count_text(found)));
+    }
+
     fn playlists_changed(&mut self) {
         if let Some(w) = self.window.upgrade() {
             let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
@@ -1407,6 +1473,14 @@ impl Controller {
             a.session.playlists.retain(|p| p.name != group);
             a.group.clear();
             a.playlists_changed();
+        });
+        on!(on_export_playlist, |a| {
+            #[cfg(not(target_os = "android"))]
+            a.export_playlist();
+        });
+        on!(on_import_m3u, |a| {
+            #[cfg(not(target_os = "android"))]
+            a.import_m3u();
         });
         on!(on_save_queue, |a| {
             let (ids, _) = a.platform.player().queue();

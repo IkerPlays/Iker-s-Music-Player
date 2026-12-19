@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.7 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- PC: dentro de una playlist, «Exportar» la guarda como .m3u8 para otros reproductores, y en la lista de playlists «Abrir .m3u» crea una playlist con las canciones del archivo que ya estén en tu biblioteca (avisa de las que faltan).
 
 - PC: en «Servidor de descargas» los campos de conexión van arriba y el buscador debajo, con una explicación de qué claves hacen falta en cada caso.
 - 3DS: avisa cuando termina de bajar una o varias canciones.
