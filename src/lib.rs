@@ -2,7 +2,7 @@ slint::include_modules!();
 
 /// Tipos generados por la interfaz.
 pub mod ui {
-    pub use crate::{App, DsJob, GroupRow, Theme, TrackRow};
+    pub use crate::{App, DsHit, DsJob, GroupRow, Theme, TrackRow};
 }
 
 pub mod app;

@@ -1,12 +1,12 @@
 import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, Chip } from "widgets.slint";
-import { App, TrackRow, GroupRow, DsJob } from "state.slint";
+import { App, TrackRow, GroupRow, DsJob, DsHit } from "state.slint";
 import { TrackList, GroupList } from "list.slint";
 import { NowPlaying, Cover } from "nowplaying.slint";
 import { SettingsView } from "settings.slint";
 
-export { App, Theme, TrackRow, GroupRow, DsJob }
+export { App, Theme, TrackRow, GroupRow, DsJob, DsHit }
 
 export component Tray inherits SystemTrayIcon {
     callback show-window;

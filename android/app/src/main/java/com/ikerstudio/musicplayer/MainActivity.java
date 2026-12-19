@@ -87,6 +87,7 @@ public class MainActivity extends NativeActivity {
                 case "scan": return library.scan();
                 case "volumes": return library.volumes();
                 case "sidecar": return library.sidecar(arg);
+                case "saveAudio": return library.saveAudio(arg);
                 case "open": {
                     ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(Uri.parse(arg), "r");
                     return fd == null ? "" : String.valueOf(fd.detachFd());

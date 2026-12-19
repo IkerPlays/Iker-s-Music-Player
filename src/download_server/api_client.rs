@@ -69,6 +69,30 @@ fn explain(code: u16, body: &Value) -> ApiError {
     ApiError::Http(code, msg)
 }
 
+/// Una canción de la búsqueda de Spotify.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct SearchHit {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_ms: u64,
+    pub url: String,
+}
+
+/// Escapa un texto para ponerlo en una dirección (`?q=`).
+pub fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 /// La API de Netlify: lo único que la app usa para crear y seguir descargas.
 pub struct Netlify {
     base: String,
@@ -95,6 +119,18 @@ impl Netlify {
     /// `true` si Netlify ve el PC encendido.
     pub fn online(&self) -> Result<bool, ApiError> {
         Ok(self.json("GET", "/api/server/status", None)?.get("status").and_then(Value::as_str) == Some("online"))
+    }
+
+    /// Busca canciones en Spotify (hasta 15). Solo se aceptan resultados con una dirección de Spotify.
+    pub fn search(&self, query: &str) -> Result<Vec<SearchHit>, ApiError> {
+        let q = query.trim();
+        if q.is_empty() || q.chars().count() > 100 || q.chars().any(char::is_control) {
+            return Err(ApiError::Http(400, "Escribe entre 1 y 100 letras para buscar.".into()));
+        }
+        let v = self.json("GET", &format!("/api/search/spotify?q={}", url_encode(q)), None)?;
+        let list = v.get("results").cloned().unwrap_or(Value::Array(Vec::new()));
+        let hits: Vec<SearchHit> = serde_json::from_value(list).map_err(|e| ApiError::Net(e.to_string()))?;
+        Ok(hits.into_iter().filter(|h| h.url.starts_with("https://open.spotify.com/track/") && !h.title.is_empty()).take(15).collect())
     }
 
     pub fn create_job(&self, engine_path: &str, url: &str) -> Result<JobView, ApiError> {
@@ -247,6 +283,24 @@ mod tests {
         assert!(n.job("eeeeeeeeeeeeeeee").unwrap_err().to_string().contains("API key"));
         assert!(seen.lock().unwrap().iter().all(|s| s.headers.contains(&format!("authorization: Bearer {KEY}")) || s.headers.contains(&format!("Authorization: Bearer {KEY}"))));
         assert!(Netlify::new("http://evil.com", KEY).is_err());
+    }
+
+    #[test]
+    fn search_encodes_query_and_filters_results() {
+        let (url, seen) = serve(|req| {
+            if req.starts_with("GET /api/search/spotify?q=bad%20guy%20%26%20%C3%B1") {
+                json_body(r#"{"results":[{"id":"a","title":"bad guy","artist":"Billie Eilish","album":"x","duration_ms":194000,"url":"https://open.spotify.com/track/2Fxmhks0bxGSBdJ92vM42m"},{"id":"b","title":"malo","url":"https://evil.example/track/1"},{"id":"c","title":"","url":"https://open.spotify.com/track/zzz"}]}"#)
+            } else {
+                (404, "application/json".into(), br#"{"error":"no"}"#.to_vec())
+            }
+        });
+        let n = Netlify::new(&url, KEY).unwrap();
+        let hits = n.search("bad guy & ñ").unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!((hits[0].title.as_str(), hits[0].artist.as_str(), hits[0].duration_ms), ("bad guy", "Billie Eilish", 194000));
+        assert!(n.search("   ").is_err() && n.search(&"a".repeat(101)).is_err());
+        assert_eq!(seen.lock().unwrap().len(), 1, "las búsquedas inválidas ni salen");
+        assert_eq!(url_encode("a b/ñ"), "a%20b%2F%C3%B1");
     }
 
     #[test]

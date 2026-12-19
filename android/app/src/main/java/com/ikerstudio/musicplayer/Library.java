@@ -2,17 +2,23 @@ package com.ikerstudio.musicplayer;
 
 import android.Manifest;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.UriPermission;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.media.MediaScannerConnection;
 import android.os.Build;
+import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -186,6 +192,74 @@ final class Library {
                     if (lrc != null) sidecars.put(a.getKey(), lrc);
                 }
             }
+        }
+    }
+
+    private static final String SAVE_DIR = "Iker's Music Player";
+
+    private static String mimeFor(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.endsWith(".m4a") || n.endsWith(".mp4")) return "audio/mp4";
+        if (n.endsWith(".flac")) return "audio/flac";
+        if (n.endsWith(".ogg") || n.endsWith(".opus")) return "audio/ogg";
+        if (n.endsWith(".wav")) return "audio/wav";
+        if (n.endsWith(".aac")) return "audio/aac";
+        return "audio/mpeg";
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws java.io.IOException {
+        byte[] buf = new byte[64 * 1024];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        out.flush();
+    }
+
+    /** Guarda una canción bajada en la música del teléfono (Música/Iker's Music Player). arg = ruta + "\n" + nombre. */
+    String saveAudio(String arg) {
+        try {
+            int nl = arg.indexOf('\n');
+            if (nl < 0) return "error: argumento no válido";
+            File src = new File(arg.substring(0, nl));
+            String name = new File(arg.substring(nl + 1)).getName();
+            if (name.isEmpty() || !src.isFile()) return "error: no existe el archivo";
+            if (Build.VERSION.SDK_INT >= 29) {
+                String relative = Environment.DIRECTORY_MUSIC + "/" + SAVE_DIR + "/";
+                Uri base = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                try (Cursor c = context.getContentResolver().query(base, new String[] {MediaStore.Audio.Media._ID},
+                    MediaStore.Audio.Media.DISPLAY_NAME + "=? AND " + MediaStore.Audio.Media.RELATIVE_PATH + "=?",
+                    new String[] {name, relative}, null)) {
+                    if (c != null && c.moveToFirst()) return "ok"; // ya estaba guardada
+                }
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Audio.Media.DISPLAY_NAME, name);
+                v.put(MediaStore.Audio.Media.MIME_TYPE, mimeFor(name));
+                v.put(MediaStore.Audio.Media.RELATIVE_PATH, relative);
+                v.put(MediaStore.Audio.Media.IS_PENDING, 1);
+                Uri uri = context.getContentResolver().insert(base, v);
+                if (uri == null) return "error: Android no dejó crear el archivo";
+                try (InputStream in = new FileInputStream(src); OutputStream out = context.getContentResolver().openOutputStream(uri)) {
+                    if (out == null) return "error: no se pudo escribir";
+                    copy(in, out);
+                } catch (Exception e) {
+                    context.getContentResolver().delete(uri, null, null);
+                    throw e;
+                }
+                v.clear();
+                v.put(MediaStore.Audio.Media.IS_PENDING, 0);
+                context.getContentResolver().update(uri, v, null, null);
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), SAVE_DIR);
+                if (!dir.isDirectory() && !dir.mkdirs()) return "error: no se pudo crear la carpeta de música";
+                File dest = new File(dir, name);
+                if (!dest.exists()) {
+                    try (InputStream in = new FileInputStream(src); OutputStream out = new java.io.FileOutputStream(dest)) {
+                        copy(in, out);
+                    }
+                }
+                MediaScannerConnection.scanFile(context, new String[] {dest.getPath()}, null, null);
+            }
+            return "ok";
+        } catch (Exception e) {
+            return "error: " + e.getMessage();
         }
     }
 }

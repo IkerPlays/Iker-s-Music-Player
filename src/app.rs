@@ -83,6 +83,8 @@ struct App {
     import: Import,
     /// Servidor de descargas: solo existe mientras está encendido (o arrancando/apagándose).
     ds: Option<ds::Handle>,
+    /// Cliente ligero de descargas (Android, o PC usando el servidor de otra persona).
+    remote: Option<ds::Remote>,
     /// Descargas del servidor ya en disco, a la espera de que el escaneo las vea.
     ds_queue: Vec<importer::Imported>,
     pub quit: bool,
@@ -577,6 +579,85 @@ impl App {
         }
     }
 
+    /// Guarda lo escrito en las cajas de conexión (aunque no se haya dado a Intro).
+    fn ds_sync_settings(&mut self) {
+        if self.ds.is_some() {
+            return;
+        }
+        if let Some(w) = self.window.upgrade() {
+            let g = w.global::<ui::App>();
+            self.settings.ds_netlify_url = g.get_ds_netlify_url().trim().to_string();
+            self.settings.ds_api_key = g.get_ds_api_key().trim().to_string();
+            self.save_settings();
+        }
+    }
+
+    /// El cliente ligero, creado la primera vez que hace falta (con la dirección y la clave de Ajustes).
+    fn ds_remote(&mut self) -> Option<&ds::Remote> {
+        self.ds_sync_settings();
+        if self.remote.as_ref().is_some_and(ds::Remote::finished) {
+            self.remote = None;
+        }
+        if self.remote.is_none() {
+            #[cfg(target_os = "android")]
+            let out_root = self.data.join("descargas");
+            #[cfg(not(target_os = "android"))]
+            let out_root = self.import_root();
+            let cfg = ds::RemoteConfig { netlify_url: self.settings.ds_netlify_url.clone(), api_key: self.settings.ds_api_key.clone(), out_root };
+            let tx = std::sync::Mutex::new(self.tx.clone());
+            let emit: Arc<dyn Fn(ds::Event) + Send + Sync> = Arc::new(move |e| {
+                // En Android las canciones llegan a una carpeta privada: se pasan a la música (MediaStore) aquí,
+                // en el hilo del cliente, para no parar la interfaz.
+                #[cfg(target_os = "android")]
+                let e = match e {
+                    ds::Event::Imported { job, result: Ok(imp) } => ds::Event::Imported { job, result: store_downloads(imp) },
+                    other => other,
+                };
+                if let Ok(tx) = tx.lock() {
+                    let _ = tx.send(Msg::Ds(e));
+                }
+            });
+            match ds::Remote::start(cfg, emit) {
+                Ok(r) => self.remote = Some(r),
+                Err(e) => {
+                    self.ds_message(&e);
+                    return None;
+                }
+            }
+        }
+        self.remote.as_ref()
+    }
+
+    fn ds_search(&mut self, query: &str) {
+        let query = query.trim().to_string();
+        if query.is_empty() {
+            return self.ds_message("Escribe el título o el artista que buscas.");
+        }
+        if let Some(r) = self.ds_remote() {
+            r.search(&query);
+            if let Some(w) = self.window.upgrade() {
+                w.global::<ui::App>().set_ds_searching(true);
+            }
+            self.ds_message("Buscando en Spotify…");
+        }
+    }
+
+    /// Una canción, álbum o playlist: si este PC lleva el servidor encendido se usa; si no, el del cliente.
+    fn ds_submit_url(&mut self, url: &str) {
+        let url = url.trim().to_string();
+        if url.is_empty() {
+            return;
+        }
+        let online = self.window.upgrade().is_some_and(|w| w.global::<ui::App>().get_ds_phase() == 2);
+        if let (true, Some(h)) = (online, &self.ds) {
+            return h.submit(&url);
+        }
+        if let Some(r) = self.ds_remote() {
+            r.submit(&url);
+            self.ds_message("Pedido enviado. Se baja de una en una.");
+        }
+    }
+
     fn ds_start(&mut self) {
         if self.ds.as_ref().is_some_and(|h| !h.finished()) {
             return;
@@ -702,7 +783,23 @@ impl App {
                     self.toast("No se pudo importar la descarga");
                 }
             },
-            ds::Event::Note(n) => self.ds_message(&n),
+            ds::Event::Results(hits) => {
+                g.set_ds_searching(false);
+                let rows: Vec<ui::DsHit> = hits
+                    .iter()
+                    .map(|h| {
+                        let secs = h.duration_ms / 1000;
+                        let detail = [h.artist.as_str(), h.album.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+                        ui::DsHit { title: h.title.as_str().into(), artist: h.artist.as_str().into(), detail: format!("{detail}  {}:{:02}", secs / 60, secs % 60).trim().into(), url: h.url.as_str().into() }
+                    })
+                    .collect();
+                self.ds_message(if rows.is_empty() { "No hay resultados." } else { "Toca «Bajar» en la canción que quieras." });
+                g.set_ds_results(ModelRc::new(VecModel::from(rows)));
+            }
+            ds::Event::Note(n) => {
+                g.set_ds_searching(false);
+                self.ds_message(&n);
+            }
         }
     }
 
@@ -710,10 +807,18 @@ impl App {
     fn finish_import(&mut self) {
         let Some((imp, tries)) = self.import.pending.take() else { return };
         let ids: HashMap<String, &Track> = self.tracks.iter().map(|t| (importer::path_key(&t.id), t)).collect();
+        // En Android las canciones se guardan en MediaStore y solo se conoce su nombre de archivo.
+        #[cfg(target_os = "android")]
+        let by_name: HashMap<&str, &Track> = self.tracks.iter().map(|t| (t.filename.as_str(), t)).collect();
         let keys: Vec<String> = imp
             .files
             .iter()
-            .filter_map(|f| ids.get(&importer::path_key(&f.to_string_lossy())).map(|t| t.key()))
+            .filter_map(|f| {
+                let found = ids.get(&importer::path_key(&f.to_string_lossy())).copied();
+                #[cfg(target_os = "android")]
+                let found = found.or_else(|| f.file_name().and_then(|n| n.to_str()).and_then(|n| by_name.get(n).copied()));
+                found.map(|t| t.key())
+            })
             .collect();
         if keys.is_empty() && tries < 2 {
             self.import.pending = Some((imp, tries + 1));
@@ -722,6 +827,13 @@ impl App {
         }
         if keys.is_empty() {
             self.set_import_status("Se descargó, pero la biblioteca no encontró las canciones. Revisa tus carpetas de música.", -1.0);
+            return;
+        }
+        // Una canción suelta no necesita una playlist propia.
+        if imp.total <= 1 && keys.len() == 1 {
+            let title: String = imp.name.chars().take(60).collect();
+            self.set_import_status(&format!("Descargada: «{title}»"), 1.0);
+            self.toast(&format!("Descargada «{title}»"));
             return;
         }
         let base: String = imp.name.chars().take(60).collect();
@@ -1235,6 +1347,7 @@ impl Controller {
             import: Import { cancel: Arc::new(AtomicBool::new(false)), busy: false, pending: None },
             ds: None,
             ds_queue: Vec::new(),
+            remote: None,
             quit: false,
         };
         app.last_volumes = app.platform.volumes_signature();
@@ -1539,14 +1652,19 @@ impl Controller {
                 h.stop();
             }
         });
-        on!(on_ds_submit, |a, url: SharedString| {
-            if let Some(h) = &a.ds {
-                h.submit(url.trim());
+        on!(on_ds_search, |a, q: SharedString| { a.ds_search(&q); });
+        on!(on_ds_download, |a, url: SharedString| { a.ds_submit_url(&url); });
+        on!(on_ds_check, |a| {
+            if let Some(r) = a.ds_remote() {
+                r.check();
             }
         });
+        on!(on_ds_submit, |a, url: SharedString| { a.ds_submit_url(&url); });
         on!(on_ds_cancel, |a, id: SharedString| {
-            if let Some(h) = &a.ds {
-                h.cancel(&id);
+            match (&a.ds, &a.remote) {
+                (Some(h), _) if !h.finished() => h.cancel(&id),
+                (_, Some(r)) => r.cancel(&id),
+                _ => {}
             }
         });
         on!(on_import_cancel, |a| { a.import.cancel.store(true, Ordering::Relaxed); });
@@ -1694,4 +1812,26 @@ impl Controller {
             }
         }
     }
+}
+
+/// Android: pasa las canciones bajadas de la carpeta privada a la música del teléfono (MediaStore) y borra la copia.
+/// Devuelve solo los nombres de archivo, que es lo que luego se busca en la biblioteca.
+#[cfg(target_os = "android")]
+fn store_downloads(imp: importer::Imported) -> Result<importer::Imported, String> {
+    let mut saved = Vec::new();
+    let mut last_error = String::new();
+    for f in &imp.files {
+        let Some(name) = f.file_name().and_then(|n| n.to_str()) else { continue };
+        let answer = crate::platform::call("saveAudio", &format!("{}\n{}", f.display(), name));
+        if answer == "ok" {
+            saved.push(PathBuf::from(name));
+        } else {
+            last_error = answer;
+        }
+        let _ = std::fs::remove_file(f);
+    }
+    if saved.is_empty() {
+        return Err(format!("No se pudo guardar en la música del teléfono. {last_error}").trim().to_string());
+    }
+    Ok(importer::Imported { name: imp.name, total: imp.total, files: saved })
 }

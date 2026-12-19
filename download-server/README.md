@@ -87,3 +87,7 @@ En la 3DS abre la pestaña **Bajar**:
 5. En la pestaña **Listas** creas y borras playlists; el botón **+** de cada canción la añade a una, y dentro de una playlist **−** la quita.
 
 Si el PC está apagado la 3DS lo dice («servidor apagado») y no reintenta sola.
+
+## Usarlo desde Android o desde otro PC
+
+No hace falta instalar nada más: en Ajustes aparece «Descargas desde tu servidor» (en PC, dentro de «Servidor de descargas»). Pon la dirección de Netlify y la API key, busca una canción o pega un enlace y pulsa «Bajar». Las canciones se bajan de una en una desde tu PC (que tiene que estar en INICIAR) y en Android quedan en Música/Iker's Music Player. Si quieres que una amiga lo use, dale una API key propia (`API_KEYS` admite varias separadas por comas) y así puedes quitársela sin afectarte.

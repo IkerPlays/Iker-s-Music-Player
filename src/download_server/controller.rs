@@ -37,6 +37,8 @@ pub enum Event {
     Status { local: LocalStatus, uptime: Option<Duration> },
     Jobs(Vec<JobView>),
     Imported { job: JobView, result: Result<Imported, String> },
+    /// Resultados de una búsqueda de canciones en Spotify.
+    Results(Vec<super::api_client::SearchHit>),
     Note(String),
 }
 

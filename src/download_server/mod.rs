@@ -8,8 +8,11 @@ pub mod api_client;
 pub mod controller;
 pub mod models;
 pub mod process_manager;
+pub mod remote;
 pub mod state;
 
+pub use api_client::SearchHit;
 pub use controller::{Config, Event, Handle};
+pub use remote::{Remote, RemoteConfig};
 pub use models::{JobView, LocalStatus};
 pub use state::Phase;
