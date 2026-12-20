@@ -22,6 +22,8 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 test("detect valida y normaliza", () => {
   assert.deepEqual(detect(SP + "?si=1"), ["spotify", SP]);
   assert.equal(detect("https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf")[0], "youtube-music");
+  assert.equal(detect("https://youtu.be/dQw4w9WgXcQ?si=abc")[1], "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+  assert.throws(() => detect("https://youtu.be/corto"));
   for (const bad of ["", "-h", "file:///etc/passwd", SP + " --x", "https://open.spotify.com.evil.com/playlist/37i9dQZF1DXcBWIGoYBM5M", "https://music.youtube.com/playlist?list=RDCLAK5uy_abcdefghij"])
     assert.throws(() => detect(bad), bad);
 });
@@ -93,6 +95,27 @@ test("un 404 del PC (trabajo inexistente) no apaga el estado", async () => {
   const { api, mem } = make({ state: online, fetchImpl: async () => jres(404, { error: "no existe" }) });
   assert.equal((await api(req("/api/jobs/0123456789abcdef"))).status, 404);
   assert.equal(mem.get("server").status, "online");
+});
+
+test("un fallo que termina tarde no pisa un registro nuevo del PC", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { api, mem } = make({ state: online, fetchImpl: async () => { await gate; throw new Error("boom"); } });
+  const pending = api(req("/api/jobs/0123456789abcdef"));
+  await new Promise((r) => setTimeout(r, 20));
+  mem.set("server", { status: "online", url: "https://nuevo-tunel.trycloudflare.com", since: 99999, tools: {} }); // el PC se registró de nuevo
+  release();
+  assert.equal((await pending).status, 503);
+  const now = mem.get("server");
+  assert.equal(now.url, "https://nuevo-tunel.trycloudflare.com");
+  assert.ok(!now.fails, "no se anotó el fallo del registro viejo");
+});
+
+test("una búsqueda que tarda (timeout) da 504 y no cuenta como fallo del túnel", async () => {
+  const { api, mem } = make({ state: online, fetchImpl: async () => { throw new DOMException("timeout", "TimeoutError"); } });
+  for (let i = 0; i < 6; i++) assert.equal((await api(req("/api/search/spotify?q=hola"))).status, 504);
+  assert.equal(mem.get("server").status, "online");
+  assert.ok(!mem.get("server").fails);
 });
 
 test("fichero: Range se reenvía al PC y el 206 vuelve con su Content-Range", async () => {

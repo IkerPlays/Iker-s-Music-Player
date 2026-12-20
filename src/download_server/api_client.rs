@@ -163,7 +163,7 @@ impl Netlify {
     }
 
     /// Baja UNA canción a disco por trozos de 64 KB (nunca entera en memoria). Escribe en `.part` y renombra.
-    /// Baja un archivo por trozos de 1 MiB con `Range`: cada trozo se reintenta solo, así un corte de la
+    /// Baja un archivo por trozos de 512 KiB con `Range`: cada trozo se reintenta solo, así un corte de la
     /// red no obliga a empezar de cero y ninguna petición dura lo bastante para que Netlify la corte.
     /// Si el servidor no entiende `Range` (puente antiguo), baja el archivo entero de una vez.
     pub fn download_file(&self, id: &str, index: u32, dest: &Path, limit: u64) -> Result<u64, ApiError> {
@@ -261,7 +261,7 @@ impl Netlify {
     }
 }
 
-const SLICE: u64 = 1 << 20;
+const SLICE: u64 = 512 * 1024;
 const TRIES: u32 = 5;
 
 enum Slice {

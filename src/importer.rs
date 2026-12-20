@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Versión del paquete; debe coincidir con `importer/VERSION` (el CI publica la release `importer-N`).
-pub const PACK_TAG: &str = "importer-8";
+pub const PACK_TAG: &str = "importer-9";
 const RELEASE_BASE: &str = "https://github.com/IkerPlays/Iker-s-Music-Player/releases/download/";
 const EXE: &str = if cfg!(windows) { ".exe" } else { "" };
 const TOOLS: [&str; 7] = ["spotdl", "yubal", "ffmpeg", "deno", "ikers-bridge", "cloudflared", "spotsearch"];
@@ -80,6 +80,14 @@ pub fn detect(input: &str) -> Result<(Source, String), String> {
                 Ok((Source::Spotify, format!("https://open.spotify.com/{kind}/{id}")))
             }
             _ => Err(bad()),
+        };
+    }
+    if host == "youtu.be" {
+        // Enlace corto: youtu.be/ID (a veces con ?list=…)
+        let video = path.split('/').next().filter(|v| valid_id(v, 11, 11)).ok_or_else(bad)?;
+        return match query_param(query, "list").filter(|l| valid_id(l, 10, 64) && !l.starts_with("RD")) {
+            Some(list) => Ok((Source::YtMusic, format!("https://music.youtube.com/playlist?list={list}"))),
+            None => Ok((Source::YtMusic, format!("https://music.youtube.com/watch?v={video}"))),
         };
     }
     if matches!(host.as_str(), "music.youtube.com" | "www.youtube.com" | "youtube.com" | "m.youtube.com") {
@@ -721,6 +729,9 @@ mod tests {
             assert_eq!(detect(&u).unwrap(), (Source::YtMusic, want.clone()), "{u}");
         }
         assert_eq!(detect("https://music.youtube.com/watch?v=dQw4w9WgXcQ").unwrap().1, "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(detect("https://youtu.be/dQw4w9WgXcQ?si=abc").unwrap().1, "https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(detect(&format!("https://youtu.be/dQw4w9WgXcQ?list={list}")).unwrap().1, want);
+        assert!(detect("https://youtu.be/corto").is_err());
         // Una radio «Mix» no es una playlist; sin vídeo no hay nada que importar.
         assert!(detect("https://music.youtube.com/playlist?list=RDCLAK5uy_abcdefghij").is_err());
         assert!(detect("https://music.youtube.com/channel/UC1234567890").is_err());

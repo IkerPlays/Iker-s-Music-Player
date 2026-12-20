@@ -23,6 +23,8 @@ class Detect(unittest.TestCase):
         self.assertEqual(srv.detect("spotify:album:37i9dQZF1DXcBWIGoYBM5M")[0], "spotify")
         self.assertEqual(srv.detect("https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf&si=1"), ("youtube-music", YT))
         self.assertEqual(srv.detect("https://music.youtube.com/watch?v=dQw4w9WgXcQ")[1], "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.assertEqual(srv.detect("https://youtu.be/dQw4w9WgXcQ?si=abc")[1], "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+        self.assertEqual(srv.detect("https://youtu.be/dQw4w9WgXcQ?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"), ("youtube-music", YT))
 
     def test_invalid(self):
         for bad in ["", "hola", "-h", "file:///etc/passwd", SP + " --output /etc", "https://open.spotify.com.evil.com/playlist/37i9dQZF1DXcBWIGoYBM5M",

@@ -81,6 +81,14 @@ def detect(raw: str) -> tuple[str, str]:
         if len(parts) == 2 and parts[0] in ("playlist", "album", "track") and _valid_id(parts[1], 22, 22):
             return "spotify", f"https://open.spotify.com/{parts[0]}/{parts[1]}"
         raise bad
+    if host == "youtu.be":
+        vid = path.split("/")[0]
+        if not _valid_id(vid, 11, 11):
+            raise bad
+        lst = params.get("list", "")
+        if _valid_id(lst, 10, 64) and not lst.startswith("RD"):
+            return "youtube-music", f"https://music.youtube.com/playlist?list={lst}"
+        return "youtube-music", f"https://music.youtube.com/watch?v={vid}"
     if host in ("music.youtube.com", "www.youtube.com", "youtube.com", "m.youtube.com"):
         lst = params.get("list", "")
         vid = params.get("v", "")
@@ -714,12 +722,13 @@ class Bridge:
             except (OSError, subprocess.SubprocessError):
                 self.tools[name] = "error"
 
+        versions["spotsearch"] = "--selftest"  # opcional; así Windows lo escanea ahora y la 1.ª búsqueda no tarda
         ts = [threading.Thread(target=probe, args=(n, a)) for n, a in versions.items()]
         for t in ts:
             t.start()
         for t in ts:
             t.join()
-        bad = [n for n, s in self.tools.items() if s != "ok"]
+        bad = [n for n, s in self.tools.items() if s != "ok" and n != "spotsearch"]
         if bad:
             raise RuntimeError("Herramientas no disponibles: " + ", ".join(f"{n} ({self.tools[n]})" for n in bad))
 
@@ -863,6 +872,7 @@ def make_handler(bridge: Bridge):
         def read_body(self) -> bytes | None:
             n = int(self.headers.get("Content-Length") or 0)
             if n > 16384:
+                self.close_connection = True  # el cuerpo sin leer estropearía la siguiente petición
                 self.send_json(413, {"error": "Cuerpo demasiado grande"})
                 return None
             return self.rfile.read(n) if n else b""

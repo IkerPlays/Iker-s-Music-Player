@@ -1,4 +1,12 @@
-Devbuild 1.2.0-dev.16 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.17 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor, Netlify: una búsqueda lenta ya no cuenta como «fallo del túnel» (antes 4 búsquedas lentas seguidas podían marcar el servidor como apagado); devuelve «tardó demasiado» y listo.
+- Servidor, Netlify: el reintento de lecturas respeta el límite de 10 s de las funciones de Netlify.
+- Servidor, Netlify: un fallo que terminaba tarde (justo al pulsar DETENER/INICIAR) podía pisar el registro nuevo del PC con datos del anterior; ahora solo se anota si sigue siendo el mismo registro.
+- Descargas: trozos de 512 KB (bajan bien incluso con poca subida en el PC del servidor).
+- Enlaces cortos de YouTube (youtu.be/…) aceptados en la app, el puente y Netlify.
+- Puente: calienta la herramienta de búsqueda al arrancar (la primera búsqueda ya no tarda) y no deja conexiones colgadas tras un cuerpo demasiado grande.
+- Paquete de herramientas nuevo (importer-9): pulsa «Actualizar herramientas» en Importar playlist.
 
 - Descargas desde el servidor: los archivos se bajan por trozos de 1 MB (cabecera Range). Cada trozo se reintenta hasta 5 veces y, si la red se corta a mitad, la canción continúa donde iba en vez de fallar («Software caused connection abort», «Peer disconnected»). Los GET de seguimiento se reintentan una vez.
 - Si alguna canción de una playlist no baja ni con reintentos, se guardan las demás y la app dice cuántas faltan; antes una sola canción fallida cancelaba toda la playlist.

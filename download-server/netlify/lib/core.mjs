@@ -33,6 +33,15 @@ export function detect(raw) {
     }
     throw bad;
   }
+  if (host === "youtu.be") {
+    const vid = path.split("/")[0];
+    if (validId(vid, 11, 11)) {
+      const list = params.list ?? "";
+      if (validId(list, 10, 64) && !list.startsWith("RD")) return ["youtube-music", `https://music.youtube.com/playlist?list=${list}`];
+      return ["youtube-music", `https://music.youtube.com/watch?v=${vid}`];
+    }
+    throw bad;
+  }
   if (["music.youtube.com", "www.youtube.com", "youtube.com", "m.youtube.com"].includes(host)) {
     const list = params.list ?? "";
     const video = params.v ?? "";
@@ -95,6 +104,10 @@ export function createApi(deps) {
 
   const unreachable = (res) => res.status === 530 || res.status === 502 || res.status === 504 || (res.status >= 520 && res.status <= 530);
 
+  // Los fallos se anotan solo si el PC sigue siendo el mismo registro: una petición que termina tarde
+  // (justo cuando se hizo DETENER/INICIAR) no debe pisar el registro nuevo con datos del anterior.
+  const sameRegistration = (a, b) => a.status === "online" && b.status === "online" && a.url === b.url && a.since === b.since;
+
   async function goOffline(reason) {
     await store.set(STATE_KEY, { status: "offline", reason, updatedAt: now() });
   }
@@ -103,33 +116,49 @@ export function createApi(deps) {
   // hace falta una racha de fallos seguidos. Los fallos se cuentan en el estado compartido.
   const MAX_FAILS = 4;
   async function noteFailure(state, reason) {
-    const fails = (state.fails ?? 0) + 1;
+    const current = await readState();
+    if (!sameRegistration(current, state)) return;
+    const fails = (current.fails ?? 0) + 1;
     if (fails >= MAX_FAILS) await goOffline(`${reason} x${fails}`);
-    else await store.set(STATE_KEY, { ...state, fails, lastFail: reason, updatedAt: now() });
+    else await store.set(STATE_KEY, { ...current, fails, lastFail: reason, updatedAt: now() });
   }
   async function noteSuccess(state) {
-    if (state.fails) await store.set(STATE_KEY, { ...state, fails: 0, updatedAt: now() });
+    if (!state.fails) return;
+    const current = await readState();
+    if (sameRegistration(current, state) && current.fails) await store.set(STATE_KEY, { ...current, fails: 0, updatedAt: now() });
   }
 
-  /** Reenvía una petición al PC. Devuelve Response lista para el cliente. */
-  async function forward(method, pathWithQuery, body, { stream = false, range } = {}) {
+  // Las funciones de Netlify mueren a los 10 s: todo el reenvío (con su reintento) cabe en un presupuesto.
+  const BUDGET_MS = 9000;
+
+  /** Reenvía una petición al PC. Devuelve Response lista para el cliente.
+   *  `tolerant`: para operaciones lentas por naturaleza (buscar): un timeout no cuenta como fallo del túnel. */
+  async function forward(method, pathWithQuery, body, { stream = false, range, tolerant = false } = {}) {
     const state = await readState();
     if (state.status !== "online" || !state.url) return json(503, OFFLINE_BODY);
     let res;
-    const attempts = method === "GET" ? 2 : 1; // un GET se puede repetir sin riesgo; un POST podría duplicar un trabajo
+    const attempts = method === "GET" && !tolerant ? 2 : 1; // un GET se puede repetir sin riesgo; un POST podría duplicar un trabajo
+    const t0 = Date.now();
     let failure = "";
+    let timedOut = false;
     for (let i = 0; i < attempts; i++) {
+      const left = BUDGET_MS - (Date.now() - t0);
+      if (i > 0 && left < 1500) break;
       failure = "";
+      timedOut = false;
+      const timeout = stream ? Math.min(25000, Math.max(left, 3000)) : i === 0 && attempts > 1 ? Math.min(BRIDGE_TIMEOUT_MS, 5500) : Math.min(BRIDGE_TIMEOUT_MS, left);
       try {
-        res = await bridge(state, method, pathWithQuery, body, { timeout: stream ? 25000 : BRIDGE_TIMEOUT_MS, range });
-      } catch {
+        res = await bridge(state, method, pathWithQuery, body, { timeout, range });
+      } catch (e) {
         failure = "unreachable";
+        timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
         continue;
       }
       if (unreachable(res)) failure = `tunnel ${res.status}`;
       if (!failure) break;
     }
     if (failure) {
+      if (tolerant && timedOut) return json(504, { error: "El servidor tardó demasiado en responder. Inténtalo de nuevo." });
       await noteFailure(state, failure);
       return json(503, OFFLINE_BODY);
     }
@@ -200,7 +229,7 @@ export function createApi(deps) {
         if (method !== "GET") return json(405, { error: "Método no permitido" });
         const q = (url.searchParams.get("q") ?? "").trim();
         if (q.length < 1 || q.length > 100 || /[\u0000-\u001f]/.test(q)) return json(400, { error: "Escribe entre 1 y 100 caracteres" });
-        return forward("GET", `/bridge/search?q=${encodeURIComponent(q)}`);
+        return forward("GET", `/bridge/search?q=${encodeURIComponent(q)}`, undefined, { tolerant: true });
       }
 
       const engines = { "/api/download/spotify": "spotify", "/api/download/youtube-music": "youtube-music" };
