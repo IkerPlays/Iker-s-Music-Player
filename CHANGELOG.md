@@ -1,4 +1,4 @@
-Devbuild 1.2.0-dev.22 (prueba, no se instala sola salvo que actives las devbuilds).
+Versión 1.2.0: descargas desde tu propio servidor (PC, Android y 3DS), más estables y con reanudación.
 
 - Servidor (PC): el registro de la salida del puente tolera un hilo caído en vez de tumbar la app.
 
