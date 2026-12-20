@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.21 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.22 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor (PC): el registro de la salida del puente tolera un hilo caído en vez de tumbar la app.
 
 - Ajustes: los títulos de las tarjetas del servidor de descargas ya no van en mayúsculas, igual que el resto de secciones.
 

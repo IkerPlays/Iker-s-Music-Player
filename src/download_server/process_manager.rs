@@ -79,7 +79,7 @@ pub fn spawn(launch: &Launch, env: &[(String, String)], timeout: Duration) -> Re
         let tail = tail.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(err).lines().map_while(Result::ok) {
-                let mut t = tail.lock().unwrap();
+                let mut t = tail.lock().unwrap_or_else(|e| e.into_inner());
                 if t.len() >= 20 {
                     t.pop_front();
                 }
@@ -147,7 +147,7 @@ impl Bridge {
     }
 
     pub fn stderr_tail(&self) -> String {
-        self.tail.lock().unwrap().iter().rev().take(3).rev().cloned().collect::<Vec<_>>().join(" | ")
+        self.tail.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().take(3).rev().cloned().collect::<Vec<_>>().join(" | ")
     }
 
     /// Mata al puente y a todo lo que lanzó (túnel y herramientas). Devuelve `true` si ya no queda nada.
