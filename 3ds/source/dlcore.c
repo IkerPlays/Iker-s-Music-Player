@@ -273,6 +273,7 @@ const char *dl_http_message(long status)
     case 401: return "La API key no es válida";
     case 400: return "Dirección o texto no válido";
     case 429: return "El servidor está ocupado, prueba en un momento";
+    case 507: return "Al servidor le queda poco espacio en disco";
     case 501: return "El servidor no tiene el buscador (actualiza sus herramientas)";
     case 502: case 504: return "Spotify no respondió";
     case 503: return "El servidor de descargas está apagado";

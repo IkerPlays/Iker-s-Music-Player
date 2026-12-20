@@ -176,11 +176,15 @@ esac''')
 
     def test_queue_limit_and_cancel(self):
         os.environ["FAKE_SLEEP"] = "30"
+        other = lambda n: f"https://open.spotify.com/playlist/{n * 22}"
         _, a = self.call("POST", "/bridge/jobs", {"url": SP})
         self.wait_job(a["id"], want=("PROCESSING",))
-        _, b = self.call("POST", "/bridge/jobs", {"url": SP})
-        _, c = self.call("POST", "/bridge/jobs", {"url": SP})
-        self.assertEqual(self.call("POST", "/bridge/jobs", {"url": SP})[0], 429, "la cola está llena")
+        _, b = self.call("POST", "/bridge/jobs", {"url": other("B")})
+        _, c = self.call("POST", "/bridge/jobs", {"url": other("C")})
+        self.assertEqual(self.call("POST", "/bridge/jobs", {"url": other("D")})[0], 429, "la cola está llena")
+        # La misma lista otra vez (en marcha o en cola) no crea un trabajo nuevo: se comparte
+        self.assertEqual(self.call("POST", "/bridge/jobs", {"url": SP})[1]["id"], a["id"])
+        self.assertEqual(self.call("POST", "/bridge/jobs", {"url": other("C")})[1]["id"], c["id"])
         st = self.call("GET", "/local/status", signed=False, headers={"X-Local-Token": TOKEN})[1]
         self.assertEqual((st["active"], st["pending"]), (1, 2))
         self.assertEqual(self.call("DELETE", f"/bridge/jobs/{b['id']}")[1]["status"], "CANCELLED")
@@ -188,6 +192,19 @@ esac''')
         self.call("DELETE", f"/bridge/jobs/{a['id']}")
         self.assertEqual(self.wait_job(a["id"])["status"], "CANCELLED")
         self.assertLess(time.time() - t, 10, "cancelar debe matar el proceso, no esperar los 30 s")
+
+    def test_friendly_explanations_for_common_failures(self):
+        ex = srv.Engines.explain
+        self.assertIn("limitando", ex(["HTTP 429 Too Many Requests"], "x"))
+        self.assertIn("privada", ex(["spotipy.exceptions: 404 Client Error"], "x"))
+        self.assertIn("cookies", ex(["Sign in to confirm you're not a bot"], "x"))
+        self.assertEqual(ex(["algo raro"], "falló"), "falló (algo raro)")
+
+    def test_refuses_new_jobs_when_the_disk_is_almost_full(self):
+        self.cfg.min_free_mb = 10 ** 12  # más de lo que cualquier disco tiene libre
+        code, body = self.call("POST", "/bridge/jobs", {"url": SP})
+        self.assertEqual(code, 507)
+        self.assertIn("espacio", body["error"])
 
     def test_stop_cancels_everything_and_goes_offline(self):
         os.environ["FAKE_SLEEP"] = "30"

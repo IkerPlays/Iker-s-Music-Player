@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -188,6 +189,7 @@ class Config:
         self.max_jobs = max(1, min(4, int(env.get("MAX_JOBS", "2"))))
         self.max_queue = max(1, min(100, int(env.get("MAX_QUEUE", "20"))))
         self.idle_timeout = int(env.get("IDLE_TIMEOUT", "600"))
+        self.min_free_mb = max(0, int(env.get("MIN_FREE_MB", "500")))
         self.no_tunnel = env.get("NO_TUNNEL") == "1"
         self.no_register = env.get("NO_REGISTER") == "1"
 
@@ -394,6 +396,12 @@ class Engines:
         if any(k in blob for k in ("authentication required", "sign in to confirm", "not a bot", "provide a cookies")):
             return ("YouTube pide iniciar sesión para bajar este audio. Exporta tus cookies a un cookies.txt "
                     "y pon su ruta en la app (mejor con una cuenta secundaria).")
+        if any(k in blob for k in ("rate limit", "rate/request limit", "too many requests")) or re.search(r"\b429\b", blob):
+            return "Spotify está limitando las peticiones del servidor. Prueba otra vez en unos minutos."
+        if any(k in blob for k in ("private playlist", "not a public", "playlist is private", "404 client error", "resource not found", "invalid id")):
+            return "No se pudo leer la lista: ¿es privada o la dirección está mal? Debe ser pública."
+        if any(k in blob for k in ("ffmpeg was not found", "ffmpeg is not installed", "ffmpeg not found")):
+            return "Falta FFmpeg en el servidor. Actualiza las herramientas."
         return f"{what} ({' · '.join(tail[-3:])})" if tail else what
 
     # ── Spotify ──
@@ -504,14 +512,29 @@ class JobManager:
         with self.cond:
             if not self.accepting:
                 raise PermissionError("El servidor se está apagando")
+            # La misma lista pedida por dos personas a la vez: se comparte el trabajo (dos descargas
+            # simultáneas escribirían los mismos archivos).
+            for j in self.jobs.values():
+                if j.url == url and j.engine == engine and j.status in (QUEUED, PROCESSING):
+                    return j
             if len(self.queue) >= self.cfg.max_queue:
                 raise OverflowError("Hay demasiados trabajos en cola")
+            self._check_space()
             job = Job(engine, url)
             self.jobs[job.id] = job
             self.queue.append(job)
             self._trim()
             self.cond.notify()
             return job
+
+    def _check_space(self) -> None:
+        try:
+            self.cfg.download_dir.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(self.cfg.download_dir).free
+        except OSError:
+            return
+        if free < self.cfg.min_free_mb << 20:
+            raise BufferError(f"Al servidor le queda poco espacio en el disco ({free >> 20} MB libres)")
 
     def _trim(self) -> None:
         done = [j for j in self.jobs.values() if j.status in (COMPLETED, FAILED, CANCELLED)]
@@ -956,6 +979,8 @@ def make_handler(bridge: Bridge):
                     return self.send_json(400, {"error": str(e)})
                 except OverflowError as e:
                     return self.send_json(429, {"error": str(e)})
+                except BufferError as e:
+                    return self.send_json(507, {"error": str(e)})
                 except PermissionError as e:
                     return self.send_json(503, {"status": "offline", "error": str(e)})
                 return self.send_json(202, job.public())

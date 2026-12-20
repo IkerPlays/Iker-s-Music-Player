@@ -1,4 +1,10 @@
-Devbuild 1.2.0-dev.19 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.20 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor: si dos personas piden la misma lista a la vez, comparten el mismo trabajo en vez de descargarla dos veces pisándose los archivos.
+- Servidor: rechaza nuevas descargas si al disco le quedan menos de 500 MB (configurable con MIN_FREE_MB) y lo explica.
+- Servidor: mensajes claros para fallos típicos (Spotify limitando peticiones, lista privada o dirección mala, falta FFmpeg).
+- 3DS: mensaje propio para «poco espacio en el servidor».
+- Paquete de herramientas nuevo (importer-10): pulsa «Actualizar herramientas» en Importar playlist.
 
 - 3DS: las descargas del servidor van por trozos de 512 KB con reintentos (antes una petición larga la cortaba Netlify a los 10 s) y una canción que falla ya no corta el resto de la playlist.
 - Ajustes ilegibles (archivo dañado): se guarda una copia «ajustes.json.bad» antes de que el siguiente guardado los sustituya por los valores por defecto.
