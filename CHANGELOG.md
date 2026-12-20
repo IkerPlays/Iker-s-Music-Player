@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.17 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.18 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Descargas desde el servidor: los archivos se bajan en segundo plano; mientras tanto puedes buscar, cancelar o comprobar el servidor, y cerrar la app ya no espera a que termine la playlist.
+- 3DS: acepta también enlaces cortos de YouTube (youtu.be/…).
 
 - Servidor, Netlify: una búsqueda lenta ya no cuenta como «fallo del túnel» (antes 4 búsquedas lentas seguidas podían marcar el servidor como apagado); devuelve «tardó demasiado» y listo.
 - Servidor, Netlify: el reintento de lecturas respeta el límite de 10 s de las funciones de Netlify.

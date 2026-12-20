@@ -44,6 +44,10 @@ int main(void)
     assert(dl_detect_link("spotify:album:37i9dQZF1DXcBWIGoYBM5M", out, sizeof(out), &sp) && sp && !strcmp(out, "https://open.spotify.com/album/37i9dQZF1DXcBWIGoYBM5M"));
     assert(dl_detect_link("https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf&si=1", out, sizeof(out), &sp) && !sp && !strcmp(out, "https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"));
     assert(dl_detect_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ", out, sizeof(out), &sp) && !strcmp(out, "https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert(dl_detect_link("https://youtu.be/dQw4w9WgXcQ?si=abc", out, sizeof(out), &sp) && !sp && !strcmp(out, "https://music.youtube.com/watch?v=dQw4w9WgXcQ"));
+    assert(dl_detect_link("https://youtu.be/dQw4w9WgXcQ?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf", out, sizeof(out), &sp) && !strcmp(out, "https://music.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"));
+    assert(!dl_detect_link("https://youtu.be/corto", out, sizeof(out), &sp));
+    assert(!dl_detect_link("https://youtu.be/dQw4w9WgXcQxx", out, sizeof(out), &sp));
     const char *bad[] = { "", "hola", "-h", "file:///etc/passwd", "https://open.spotify.com.evil.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
                           "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M --output /etc", "https://music.youtube.com/playlist?list=RDCLAK5uy_abcdefghij",
                           "https://open.spotify.com/artist/37i9dQZF1DXcBWIGoYBM5M", "https://open.spotify.com/playlist/corto", "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M:x" };

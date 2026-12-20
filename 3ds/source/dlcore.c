@@ -235,6 +235,20 @@ bool dl_detect_link(const char *in, char *out, size_t size, bool *spotify)
         if (spotify) *spotify = true;
         return true;
     }
+    if (!strcmp(host, "youtu.be")) {  /* enlace corto: youtu.be/ID, a veces con ?list=... */
+        if (strlen(pathbuf) < 11 || (pathbuf[11] && pathbuf[11] != '/')) return false;
+        char vid[12];
+        memcpy(vid, pathbuf, 11);
+        vid[11] = 0;
+        if (!valid_id(vid, 11, 11)) return false;
+        const char *list = param(q, "list", buf, sizeof(buf));
+        if (list && valid_id(list, 10, 64) && strncmp(list, "RD", 2))
+            snprintf(out, size, "https://music.youtube.com/playlist?list=%s", list);
+        else
+            snprintf(out, size, "https://music.youtube.com/watch?v=%s", vid);
+        if (spotify) *spotify = false;
+        return true;
+    }
     if (!strcmp(host, "music.youtube.com") || !strcmp(host, "www.youtube.com") || !strcmp(host, "youtube.com") || !strcmp(host, "m.youtube.com")) {
         const char *list = param(q, "list", buf, sizeof(buf));
         if ((!strcmp(pathbuf, "playlist") || !strcmp(pathbuf, "watch")) && list && valid_id(list, 10, 64) && strncmp(list, "RD", 2)) {

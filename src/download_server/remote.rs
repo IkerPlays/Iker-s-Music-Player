@@ -98,10 +98,12 @@ struct Worker {
     jobs: Vec<JobView>,
     current: Option<(String, Instant)>,
     errors: u8,
+    /// Hay una bajada de archivos en curso en otro hilo (así la búsqueda, cancelar o salir no esperan).
+    fetching: Arc<AtomicBool>,
 }
 
 fn run(netlify: Netlify, out: PathBuf, rx: std::sync::mpsc::Receiver<Cmd>, emit: Emit, cancel: Arc<AtomicBool>) {
-    let mut w = Worker { netlify, out, emit, cancel, queue: VecDeque::new(), jobs: Vec::new(), current: None, errors: 0 };
+    let mut w = Worker { netlify, out, emit, cancel, queue: VecDeque::new(), jobs: Vec::new(), current: None, errors: 0, fetching: Arc::new(AtomicBool::new(false)) };
     loop {
         let busy = w.current.is_some() || !w.queue.is_empty();
         let cmd = if busy {
@@ -210,13 +212,28 @@ impl Worker {
         if !fresh.finished() {
             return;
         }
+        if fresh.status == COMPLETED && self.fetching.load(Ordering::Acquire) {
+            return; // aún se están bajando los archivos del anterior: se vuelve a mirar en el próximo ciclo
+        }
         self.current = None;
         if fresh.status == COMPLETED {
             // La ruta del servidor es de otro ordenador: aquí se baja todo por la API.
             let mut job = fresh.clone();
             job.path.clear();
-            let result = fetch_job_files(&self.netlify, &job, &self.out, &self.cancel);
-            (self.emit)(Event::Imported { job: fresh, result });
+            let (netlify, out, emit, cancel, flag) = (self.netlify.clone(), self.out.clone(), self.emit.clone(), self.cancel.clone(), self.fetching.clone());
+            flag.store(true, Ordering::Release);
+            let spawned = std::thread::Builder::new().name("download-files".into()).spawn({
+                let flag = flag.clone();
+                move || {
+                    let result = fetch_job_files(&netlify, &job, &out, &cancel);
+                    flag.store(false, Ordering::Release);
+                    emit(Event::Imported { job: fresh, result });
+                }
+            });
+            if spawned.is_err() {
+                flag.store(false, Ordering::Release);
+                (self.emit)(Event::Note("No se pudo empezar a bajar los archivos.".into()));
+            }
         } else {
             let why = fresh.error.clone().unwrap_or_else(|| "La descarga no se pudo completar.".into());
             (self.emit)(Event::Note(format!("«{}»: {why}", if fresh.name.is_empty() { &fresh.url } else { &fresh.name })));

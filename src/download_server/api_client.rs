@@ -101,6 +101,7 @@ pub fn url_encode(s: &str) -> String {
 }
 
 /// La API de Netlify: lo único que la app usa para crear y seguir descargas.
+#[derive(Clone)]
 pub struct Netlify {
     base: String,
     auth: String,
