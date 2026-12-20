@@ -1,4 +1,7 @@
-Devbuild 1.2.0-dev.18 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.19 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- 3DS: las descargas del servidor van por trozos de 512 KB con reintentos (antes una petición larga la cortaba Netlify a los 10 s) y una canción que falla ya no corta el resto de la playlist.
+- Ajustes ilegibles (archivo dañado): se guarda una copia «ajustes.json.bad» antes de que el siguiente guardado los sustituya por los valores por defecto.
 
 - Descargas desde el servidor: los archivos se bajan en segundo plano; mientras tanto puedes buscar, cancelar o comprobar el servidor, y cerrar la app ya no espera a que termine la playlist.
 - 3DS: acepta también enlaces cortos de YouTube (youtu.be/…).

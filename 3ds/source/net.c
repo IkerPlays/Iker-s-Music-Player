@@ -71,6 +71,7 @@ typedef struct {
     const char *key;
     const char *body;
     long status;
+    const char *range; /* «primero-último» (bytes) o NULL */
 } Api;
 
 static bool perform(const char *url, Transfer *t, long seconds, Api *api)
@@ -92,6 +93,11 @@ static bool perform(const char *url, Transfer *t, long seconds, Api *api)
         char auth[256];
         snprintf(auth, sizeof(auth), "Authorization: Bearer %s", api->key);
         headers = curl_slist_append(headers, auth);
+        if (api->range) {
+            char rg[64];
+            snprintf(rg, sizeof(rg), "Range: bytes=%s", api->range);
+            headers = curl_slist_append(headers, rg);
+        }
         if (api->body) headers = curl_slist_append(headers, "Content-Type: application/json");
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
         if (api->body) curl_easy_setopt(curl, CURLOPT_POSTFIELDS, api->body);
@@ -170,6 +176,23 @@ bool net_download_api(const char *url, const char *key, const char *path, void (
     if (fclose(t.file)) ok = false;
     if (status) *status = ok ? api.status : 0;
     if (!ok || api.status != 200) {
+        remove(path);
+        return false;
+    }
+    return true;
+}
+
+bool net_download_api_range(const char *url, const char *key, const char *path, long first, long last, void (*progress)(int), long *status)
+{
+    Transfer t = { .file = fopen(path, "wb"), .progress = progress };
+    if (!t.file) return false;
+    char range[48];
+    snprintf(range, sizeof(range), "%ld-%ld", first, last);
+    Api api = { "GET", key, NULL, 0, range };
+    bool ok = perform(url, &t, 0L, &api);
+    if (fclose(t.file)) ok = false;
+    if (status) *status = ok ? api.status : 0;
+    if (!ok || (api.status != 206 && api.status != 200)) {
         remove(path);
         return false;
     }

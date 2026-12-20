@@ -330,15 +330,73 @@ static char *run_job(const char *link, bool spotify, DlJob *job, const char *lab
     }
 }
 
-static bool fetch_file(const char *jobId, int index, const char *dest)
+#define SLICE_BYTES (512L * 1024L)
+#define SLICE_TRIES 4
+
+/* Baja el archivo por trozos de 512 KB: cada trozo se reintenta y un corte no obliga a empezar de cero.
+ * Los trozos son lo que hace posible bajar por Netlify (sus funciones mueren a los 10 s). */
+static bool fetch_file(const char *jobId, int index, const char *dest, long bytes)
 {
-    char url[300];
+    char url[300], slice[PATH_LEN + 8];
     snprintf(url, sizeof(url), "%s/api/jobs/%s/file?index=%d", baseUrl, jobId, index);
-    long status = 0;
+    snprintf(slice, sizeof(slice), "%s.part", dest);
     set_percent(0);
-    bool ok = net_download_api(url, apiKey, dest, progress_cb, &status);
-    if (!ok) say("No se pudo bajar el archivo (%s)", status ? (status == 413 ? "demasiado grande" : dl_http_message(status)) : "conexión");
-    return ok;
+    if (bytes <= 0) { /* tamaño desconocido: una sola petición */
+        long status = 0;
+        bool ok = net_download_api(url, apiKey, dest, progress_cb, &status);
+        if (!ok) say("No se pudo bajar el archivo (%s)", status ? (status == 413 ? "demasiado grande" : dl_http_message(status)) : "conexión");
+        return ok;
+    }
+    FILE *out = fopen(dest, "wb");
+    if (!out) {
+        say("No se pudo crear el archivo");
+        return false;
+    }
+    long offset = 0, status = 0;
+    bool ok = true;
+    while (ok && offset < bytes && !cancelling && !quitting) {
+        long last = offset + SLICE_BYTES - 1;
+        if (last >= bytes) last = bytes - 1;
+        bool got = false;
+        for (int attempt = 0; attempt < SLICE_TRIES && !got && !cancelling && !quitting; attempt++) {
+            if (attempt) svcSleepThread((s64)attempt * 1500000000LL);
+            got = net_download_api_range(url, apiKey, slice, offset, last, NULL, &status);
+            if (!got && status && status != 0 && status < 500 && status != 429) break; /* clave mala, no existe…: no se repite */
+        }
+        if (!got) {
+            ok = false;
+            break;
+        }
+        FILE *in = fopen(slice, "rb");
+        if (!in) {
+            ok = false;
+            break;
+        }
+        char chunk[4096];
+        size_t n, total = 0;
+        while ((n = fread(chunk, 1, sizeof(chunk), in)) > 0) {
+            if (fwrite(chunk, 1, n, out) != n) ok = false;
+            total += n;
+        }
+        fclose(in);
+        remove(slice);
+        if (status == 200 && offset > 0) ok = false; /* a mitad de archivo no se puede aceptar uno entero */
+        if (status == 200) { /* el servidor ignoró Range: llegó el archivo entero, no hay más trozos */
+            offset = bytes;
+            break;
+        }
+        if (total == 0) ok = false;
+        offset += (long)total;
+        set_percent((int)(offset * 100 / bytes));
+    }
+    if (fclose(out)) ok = false;
+    if (!ok || offset < bytes) {
+        remove(dest);
+        remove(slice);
+        if (!cancelling && !quitting) say("No se pudo bajar el archivo (%s)", status ? (status == 413 ? "demasiado grande" : dl_http_message(status)) : "conexión");
+        return false;
+    }
+    return true;
 }
 
 static void music_dir(char *out, size_t size, const char *sub)
@@ -368,7 +426,7 @@ static void do_track(const DlTrack *t)
     dl_safe_name(*t->artist ? label : t->title, base, sizeof(base));
     snprintf(dest, sizeof(dest), "%s/%s%s", dir, base, ext);
     say("Bajando «%s»…", t->title);
-    if (fetch_file(job.id, 0, dest)) {
+    if (fetch_file(job.id, 0, dest, bytes)) {
         add_file(dest);
         say("Listo: %s", t->title);
     }
@@ -401,7 +459,7 @@ static void do_link(const char *link)
         leaf = leaf ? leaf + 1 : rel;
         snprintf(dest, sizeof(dest), "%s/%s", dir, leaf);
         say("Bajando %d de %d…", i + 1, job.fileCount);
-        if (!fetch_file(job.id, i, dest)) break;
+        if (!fetch_file(job.id, i, dest, bytes)) continue; /* una canción que falla no corta la lista */
         add_file(dest);
         char *copy = strdup(dest);
         if (copy) got[n++] = copy;

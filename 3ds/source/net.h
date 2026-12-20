@@ -14,3 +14,6 @@ void net_escape(const char *in, char *out, size_t size);
 char *net_api(const char *method, const char *url, const char *key, const char *body, long *status);
 /* Baja un archivo de la API; borra el resultado si el estado no es 200. */
 bool net_download_api(const char *url, const char *key, const char *path, void (*progress)(int), long *status);
+/* Baja el trozo [first, last] de un archivo de la API (cabecera Range). Estado 206 = trozo; 200 = el servidor mandó
+ * el archivo entero (no entiende Range). Borra el resultado si el estado es otro. */
+bool net_download_api_range(const char *url, const char *key, const char *path, long first, long last, void (*progress)(int), long *status);

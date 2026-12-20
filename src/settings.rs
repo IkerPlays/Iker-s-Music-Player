@@ -99,10 +99,21 @@ pub struct Session {
 }
 
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let Ok(bytes) = std::fs::read(path) else { return T::default() };
+    match serde_json::from_slice(&bytes) {
+        Ok(v) => v,
+        Err(_) => {
+            // El archivo existe pero no se entiende: se guarda una copia antes de que el próximo guardado
+            // lo pise con los valores por defecto (así no se pierden ajustes, claves ni listas).
+            if !bytes.is_empty() {
+                let bad = path.with_extension("json.bad");
+                if !bad.exists() {
+                    let _ = std::fs::write(bad, &bytes);
+                }
+            }
+            T::default()
+        }
+    }
 }
 
 /// Escritura atómica: un corte de luz no deja el archivo a medias.
@@ -153,6 +164,8 @@ mod tests {
             let s: Settings = load(&path);
             assert_eq!(s.volume, Settings::default().volume);
         }
+        // Se conserva una copia del archivo ilegible (la primera, la que tenía los datos del usuario).
+        assert_eq!(std::fs::read(d.join("ajustes.json.bad")).unwrap(), b"{");
         let none: Session = load(&d.join("no-existe.json"));
         assert!(none.queue.is_empty());
         let _ = std::fs::remove_dir_all(&d);
