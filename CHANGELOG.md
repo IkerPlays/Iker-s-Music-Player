@@ -1,4 +1,6 @@
-Devbuild 1.2.0-dev.20 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.2.0-dev.21 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Ajustes: los títulos de las tarjetas del servidor de descargas ya no van en mayúsculas, igual que el resto de secciones.
 
 - Servidor: si dos personas piden la misma lista a la vez, comparten el mismo trabajo en vez de descargarla dos veces pisándose los archivos.
 - Servidor: rechaza nuevas descargas si al disco le quedan menos de 500 MB (configurable con MIN_FREE_MB) y lo explica.

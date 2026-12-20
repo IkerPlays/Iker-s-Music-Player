@@ -104,7 +104,7 @@ export component SettingsView inherits ScrollView {
         }
 
         if App.android: Card {
-            title: "DESCARGAS DESDE TU SERVIDOR";
+            title: "Descargas desde tu servidor";
             Text { text: "Conecta con el servidor que corre en tu PC (spotDL, Yubal y FFmpeg). Tiene que estar encendido para bajar."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
             if App.ds-message != "": Text { text: App.ds-message; color: Theme.text; font-size: 12px; wrap: word-wrap; }
             LineEdit { placeholder-text: "https://tu-sitio.netlify.app"; text <=> App.ds-netlify-url; accepted => { App.ds-changed(); } }
@@ -113,7 +113,7 @@ export component SettingsView inherits ScrollView {
         }
 
         if !App.android: Card {
-            title: "SERVIDOR DE DESCARGAS";
+            title: "Servidor de descargas";
             HorizontalLayout {
                 spacing: 8px;
                 Dot { phase: App.ds-phase; y: 6px; }
