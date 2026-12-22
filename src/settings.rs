@@ -116,11 +116,26 @@ pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
+/// Los ajustes guardan las claves del servidor de descargas: en Linux/Android solo las lee su dueño.
+fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(data)?;
+    f.sync_all()
+}
+
 /// Escritura atómica: un corte de luz no deja el archivo a medias.
 pub fn save<T: Serialize>(path: &Path, value: &T) {
     let tmp = path.with_extension("tmp");
     if let Ok(json) = serde_json::to_vec(value) {
-        if std::fs::write(&tmp, json).is_ok() {
+        if write_private(&tmp, &json).is_ok() {
             let _ = std::fs::rename(&tmp, path);
         }
     }
@@ -152,6 +167,18 @@ mod tests {
         let old: Settings = load(&path);
         assert_eq!(old.volume, 0.5);
         assert!(old.online_lyrics && old.animations);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saved_files_are_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("perm");
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("settings.json");
+        save(&p, &Settings::default());
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&d);
     }
 
