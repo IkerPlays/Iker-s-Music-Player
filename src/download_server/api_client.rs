@@ -20,9 +20,15 @@ impl std::fmt::Display for ApiError {
             ApiError::Offline => f.write_str("El servidor de descargas está apagado."),
             ApiError::Http(401, _) => f.write_str("La API key no es válida. Revisa la clave en Ajustes."),
             ApiError::Http(_, m) => f.write_str(m),
+            ApiError::Net(m) if is_dns(m) => f.write_str("No se encuentra el servidor. Mira que tengas Internet y que la dirección de Netlify esté bien escrita."),
             ApiError::Net(m) => write!(f, "Se cortó la conexión con el servidor ({m})"),
         }
     }
+}
+
+fn is_dns(m: &str) -> bool {
+    let m = m.to_lowercase();
+    ["failed to lookup", "dns", "name or service not known", "no such host", "nodename nor servname", "11001", "getaddrinfo"].iter().any(|k| m.contains(k))
 }
 
 fn agent(timeout: Duration, proxy: bool) -> ureq::Agent {
@@ -72,7 +78,16 @@ fn explain(code: u16, body: &Value) -> ApiError {
     if code == 503 && body.get("status").and_then(Value::as_str) == Some("offline") {
         return ApiError::Offline;
     }
-    let msg = body.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("Error HTTP {code}"));
+    let msg = match body.get("error").and_then(Value::as_str) {
+        Some(m) => m.to_string(),
+        // Sin JSON de la API: lo que contestó no es nuestra API (dirección mal escrita, sitio caído...).
+        None => match code {
+            404 | 405 => "Esa dirección no responde como la API del servidor. Revisa la dirección de Netlify en Ajustes.".into(),
+            429 => "Demasiadas peticiones seguidas. Espera un momento y vuelve a intentarlo.".into(),
+            500..=599 => format!("Netlify no pudo responder ahora mismo (HTTP {code}). Inténtalo de nuevo en un minuto."),
+            _ => format!("Error HTTP {code}"),
+        },
+    };
     ApiError::Http(code, msg)
 }
 
@@ -403,6 +418,18 @@ mod tests {
         assert!(n.job("eeeeeeeeeeeeeeee").unwrap_err().to_string().contains("API key"));
         assert!(seen.lock().unwrap().iter().all(|s| s.headers.contains(&format!("authorization: Bearer {KEY}")) || s.headers.contains(&format!("Authorization: Bearer {KEY}"))));
         assert!(Netlify::new("http://evil.com", KEY).is_err());
+    }
+
+    #[test]
+    fn errors_without_api_body_are_explained_in_plain_words() {
+        let e = explain(404, &Value::Null).to_string();
+        assert!(e.contains("dirección de Netlify"), "{e}");
+        assert!(explain(502, &Value::Null).to_string().contains("Netlify no pudo responder"));
+        assert!(explain(429, &Value::Null).to_string().contains("Demasiadas"));
+        assert_eq!(explain(400, &json!({"error": "Mal"})).to_string(), "Mal");
+        assert_eq!(explain(401, &Value::Null).to_string(), "La API key no es válida. Revisa la clave en Ajustes.");
+        assert!(ApiError::Net("dns error: failed to lookup address information".into()).to_string().contains("Internet"));
+        assert!(ApiError::Net("connection reset".into()).to_string().contains("Se cortó"));
     }
 
     #[test]

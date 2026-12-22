@@ -1,4 +1,6 @@
-Devbuild 1.3.0-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.3 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor de descargas: mensajes de error más claros (dirección de Netlify mal escrita, sin Internet, Netlify caído o demasiadas peticiones).
 
 - Los ajustes (que guardan las claves del servidor) se escriben con permisos solo para su dueño en Linux y Android.
 
