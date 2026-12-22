@@ -424,16 +424,18 @@ export component AppWindow inherits Window {
         property <bool> on: App.toast != "";
         changed current => { if (self.current != "") { self.last = self.current; } }
         width: min(parent.width - 24px, note.preferred-width + 32px);
-        height: 40px;
+        // Hasta dos líneas: un error largo ya no se queda en «…».
+        height: max(40px, min(note.preferred-height, 36px) + 20px);
         x: (parent.width - self.width) / 2;
-        y: parent.height - root.bottom - 160px + (self.on ? 0px : 14px);
+        // Con el reproductor a pantalla completa va arriba, para no taparlo.
+        y: (App.open ? 64px : parent.height - root.bottom - 160px - (self.height - 40px)) + (self.on ? 0px : 14px);
         opacity: self.on ? 1 : 0;
         visible: self.opacity > 0.01;
         animate y { duration: Theme.mid; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         animate opacity { duration: Theme.mid; }
         border-radius: 20px;
         background: #2b2f42f0;
-        note := Text { text: toast.last; color: Theme.text; font-size: 13px; overflow: elide; x: 12px; width: parent.width - 24px; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+        note := Text { text: toast.last; color: Theme.text; font-size: 13px; wrap: word-wrap; overflow: elide; x: 12px; width: parent.width - 24px; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
     }
     }
 }

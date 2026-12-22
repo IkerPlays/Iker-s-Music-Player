@@ -66,15 +66,19 @@ fn capturas() {
     app.set_import_progress(0.3);
     app.set_import_busy(true);
     app.set_import_log("línea de registro uno\nlínea de registro dos con mucho más texto para ver cómo se corta en pantallas pequeñas".into());
+    app.set_queue(ModelRc::new(VecModel::from(vec![fila("Una canción con un título larguísimo que no cabe en la fila del móvil", "Un artista con un nombre también muy largo", true), fila("Bad Guy", "Billie Eilish", false)])));
+    app.set_toast("Un aviso bastante largo para ver cómo se muestra en el móvil sin cortarse feo".into());
+    app.set_versions(ModelRc::new(VecModel::from(vec!["Versión original · 3:14".into(), "Versión en vivo de otro grupo muy largo · 4:02".into()])));
     for (name, w, h, view, open, tab) in [
-        ("movil-lista", 390u32, 800u32, 0, false, 0),
+        ("movil-cola", 390u32, 800u32, 0, true, 2),
+        ("movil-lista", 390, 800, 0, false, 0),
         ("movil-albumes", 390, 800, 2, false, 0),
         ("movil-playlists", 390, 800, 5, false, 0),
         ("pc-albumes", 1100, 720, 2, false, 0),
         ("estrecho-360", 360, 640, 0, true, 0),
         ("estrecho-360-list", 360, 640, 0, false, 0),
         ("estrecho-320-list", 320, 640, 0, false, 0),
-        ("movil-ajustes", 390, 1400, 6, false, 0),
+        ("movil-ajustes", 390, 3000, 6, false, 0),
         ("movil-reproduciendo", 390, 800, 0, true, 0),
         ("movil-letra", 390, 800, 0, true, 1),
         ("pc-ajustes", 1100, 1500, 6, false, 0),
