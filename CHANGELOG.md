@@ -1,4 +1,8 @@
-Versión 1.2.0: descargas desde tu propio servidor (PC, Android y 3DS), más estables y con reanudación.
+Devbuild 1.3.0-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor de descargas: el puente ya puede correr en Linux/Android (Termux) usando spotDL, FFmpeg y cloudflared del sistema; Yubal pasa a ser opcional ahí. Guía y scripts en download-server/termux (experimental).
+- Servidor: escribe ENCENDIDO o el error en su salida para poder seguirlo desde una terminal.
+- Paquete de herramientas nuevo (importer-11): pulsa «Actualizar herramientas» en Importar playlist.
 
 - Servidor (PC): el registro de la salida del puente tolera un hilo caído en vez de tumbar la app.
 

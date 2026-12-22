@@ -206,6 +206,18 @@ esac''')
         self.assertEqual(code, 507)
         self.assertIn("espacio", body["error"])
 
+    def test_youtube_music_refused_when_yubal_is_missing(self):
+        self.cfg.optional_tools = {"yubal"}
+        self.cfg.tools_dir = Path(tempfile.mkdtemp())  # sin yubal propio
+        orig = srv.shutil.which
+        srv.shutil.which = lambda n: None
+        try:
+            code, body = self.call("POST", "/bridge/jobs", {"url": YT})
+        finally:
+            srv.shutil.which = orig
+        self.assertEqual(code, 400)
+        self.assertIn("Yubal", body["error"])
+
     def test_stop_cancels_everything_and_goes_offline(self):
         os.environ["FAKE_SLEEP"] = "30"
         _, a = self.call("POST", "/bridge/jobs", {"url": SP})
@@ -232,6 +244,16 @@ class Config_(unittest.TestCase):
         ok = srv.Config({"BRIDGE_SECRET": "a" * 30, "LOCAL_TOKEN": "b" * 20, "NETLIFY_URL": "https://x.netlify.app", "REGISTER_KEY": "c" * 30})
         self.assertEqual(ok.problems(), [])
         self.assertTrue(srv.Config({"BRIDGE_SECRET": "a" * 30, "LOCAL_TOKEN": "b" * 20, "NETLIFY_URL": "http://x", "REGISTER_KEY": "c" * 30}).problems())
+
+    def test_system_tools_and_optional_yubal(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = srv.Config({"TOOLS_DIR": d, "OPTIONAL_TOOLS": "yubal", "SPOTDL_EXTRA": "--yt-dlp-args '--js-runtimes node'"})
+            self.assertTrue(cfg.optional("yubal"))
+            self.assertFalse(cfg.optional("spotdl"))
+            self.assertEqual(cfg.spotdl_extra, ["--yt-dlp-args", "--js-runtimes node"])
+            self.assertEqual(cfg.tool("python3").name, "python3")  # sale del PATH del sistema
+            self.assertEqual(cfg.tool("noexiste-xyz").parent, Path(d))  # si no está en ningún sitio, la ruta del paquete
+            self.assertEqual(srv.Config({"SPOTDL_EXTRA": "'sin cerrar"}).spotdl_extra, [])
 
 
 if __name__ == "__main__":

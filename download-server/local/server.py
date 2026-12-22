@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -190,11 +191,27 @@ class Config:
         self.max_queue = max(1, min(100, int(env.get("MAX_QUEUE", "20"))))
         self.idle_timeout = int(env.get("IDLE_TIMEOUT", "600"))
         self.min_free_mb = max(0, int(env.get("MIN_FREE_MB", "500")))
+        # En Windows el paquete trae todo; en Linux/Android (Termux) Yubal no suele estar y es opcional.
+        default_opt = "" if IS_WINDOWS else "yubal"
+        self.optional_tools = {t.strip() for t in env.get("OPTIONAL_TOOLS", default_opt).split(",") if t.strip()}
+        # Argumentos extra para spotDL (p. ej. "--yt-dlp-args '--js-runtimes node'" en Termux)
+        try:
+            self.spotdl_extra = shlex.split(env.get("SPOTDL_EXTRA", ""))
+        except ValueError:
+            self.spotdl_extra = []
         self.no_tunnel = env.get("NO_TUNNEL") == "1"
         self.no_register = env.get("NO_REGISTER") == "1"
 
     def tool(self, name: str) -> Path:
-        return self.tools_dir / f"{name}{EXE}"
+        """Herramienta del paquete; si no está ahí (Termux/Linux), la del sistema (PATH)."""
+        own = self.tools_dir / f"{name}{EXE}"
+        if own.exists():
+            return own
+        found = shutil.which(name)
+        return Path(found) if found else own
+
+    def optional(self, name: str) -> bool:
+        return name in self.optional_tools
 
     def problems(self) -> list[str]:
         out = []
@@ -414,7 +431,7 @@ class Engines:
         try:
             job.name = "Leyendo la lista…"
             code, _, tail = self.run(job, [str(cfg.tool("spotdl")), "save", job.url, "--save-file", str(tmp),
-                                           "--ffmpeg", ffmpeg, *cookies], cfg.download_dir, 240, lambda: 0)
+                                           "--ffmpeg", ffmpeg, *cookies, *cfg.spotdl_extra], cfg.download_dir, 240, lambda: 0)
             try:
                 songs = json.loads(tmp.read_text("utf-8"))
             except (OSError, ValueError):
@@ -430,7 +447,7 @@ class Engines:
             job.path = str(folder)
             cmd = [str(cfg.tool("spotdl")), "download", str(tmp), "--ffmpeg", ffmpeg, "--format", AUDIO,
                    "--bitrate", "192k", "--threads", "4", "--simple-tui", "--overwrite", "skip",
-                   "--output", "{list-position} - {artists} - {title}.{output-ext}", *cookies, "--lyrics"]
+                   "--output", "{list-position} - {artists} - {title}.{output-ext}", *cookies, "--lyrics", *cfg.spotdl_extra]
 
             def tick() -> int:
                 job.processed = min(job.total, len(audio_files(folder)))
@@ -517,6 +534,8 @@ class JobManager:
             for j in self.jobs.values():
                 if j.url == url and j.engine == engine and j.status in (QUEUED, PROCESSING):
                     return j
+            if engine != "spotify" and self.cfg.optional("yubal") and not self.cfg.tool("yubal").exists():
+                raise ValueError("Este servidor no puede bajar de YouTube Music (le falta Yubal); usa una lista de Spotify")
             if len(self.queue) >= self.cfg.max_queue:
                 raise OverflowError("Hay demasiados trabajos en cola")
             self._check_space()
@@ -725,9 +744,11 @@ class Bridge:
                 return
             self.step = ""
             self.phase, self.online_at = "online", now()
+            print("ENCENDIDO" + (f" {self.tunnel.url}" if self.tunnel and self.tunnel.url else ""), file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001
             self.error = (f"{self.step}: " if self.step else "") + str(e)[:300]
             self.phase = "error"
+            print("ERROR " + self.error, file=sys.stderr, flush=True)
             self.shutdown("error al arrancar", final_phase="error")
 
     def _check_tools(self) -> None:
@@ -751,7 +772,8 @@ class Bridge:
             t.start()
         for t in ts:
             t.join()
-        bad = [n for n, s in self.tools.items() if s != "ok" and n != "spotsearch"]
+        bad = [n for n, s in self.tools.items()
+               if s != "ok" and n != "spotsearch" and not (s == "missing" and self.cfg.optional(n))]
         if bad:
             raise RuntimeError("Herramientas no disponibles: " + ", ".join(f"{n} ({self.tools[n]})" for n in bad))
 
