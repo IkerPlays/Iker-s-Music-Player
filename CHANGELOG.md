@@ -1,5 +1,6 @@
-Devbuild 1.3.0-dev.13 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.14 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Al cambiar de canción o marcar favoritas, la lista se actualiza más rápido en bibliotecas grandes (solo se comprueban las marcas, no se reconstruye cada fila).
 - Buscar mientras escribes va mucho más rápido en bibliotecas grandes (el texto de cada canción se prepara una sola vez).
 - Los avisos largos (errores de descarga, etc.) ahora se leen enteros en dos líneas en vez de cortarse con «…», y con el reproductor a pantalla completa salen arriba para no taparlo.
 - PC: la ventana ya no se puede achicar tanto como para que se corte el menú de abajo ni los botones de Playlists.

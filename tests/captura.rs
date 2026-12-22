@@ -46,6 +46,12 @@ fn capturas() {
     app.set_playing(true);
     app.set_lines(ModelRc::new(VecModel::from(vec!["Primera línea de la letra".into(), "Segunda línea, bastante más larga que la anterior para ver si se parte bien en el móvil".into(), "Tercera".into()])));
     app.set_line(1);
+    if std::env::var("IKM_SINLETRA").is_ok() {
+        app.set_lines(ModelRc::default());
+        app.set_lyrics_status("No se han encontrado letras para esta canción. Prueba a buscar a mano o activa las letras en Internet en Ajustes.".into());
+        app.set_lyrics_searching(false);
+        app.set_plain("".into());
+    }
     app.set_ds_phase(2);
     app.set_ds_tunnel("https://un-nombre-muy-largo-de-prueba-aleatorio.trycloudflare.com".into());
     app.set_ds_spotdl("4.6.0".into());

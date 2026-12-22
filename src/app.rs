@@ -234,9 +234,15 @@ impl App {
         let Some(w) = self.window.upgrade() else { return };
         let model = w.global::<ui::App>().get_tracks();
         for (row, &i) in self.shown.iter().enumerate() {
-            let fresh = self.row(&self.tracks[i]);
-            if model.row_data(row).is_some_and(|old| old.playing != fresh.playing || old.favorite != fresh.favorite) {
-                model.set_row_data(row, fresh);
+            let Some(mut old) = model.row_data(row) else { continue };
+            let t = &self.tracks[i];
+            let playing = self.current.as_deref() == Some(t.id.as_str());
+            // Sin favoritas no hace falta ni construir la clave de cada canción.
+            let favorite = !self.favorites.is_empty() && self.favorites.contains(&t.key());
+            if old.playing != playing || old.favorite != favorite {
+                old.playing = playing;
+                old.favorite = favorite;
+                model.set_row_data(row, old);
             }
         }
     }
