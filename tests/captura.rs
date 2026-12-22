@@ -31,8 +31,14 @@ fn capturas() {
         fila("Bad Guy", "Billie Eilish · When We All Fall Asleep", false),
         fila("Canción corta", "Yo", false),
     ])));
+    app.set_groups(ModelRc::new(VecModel::from(vec![
+        ikers_music::ui::GroupRow { name: "Un álbum con un nombre larguísimo que no cabe en una sola línea del móvil".into(), detail: "Un artista con nombre largo · 12 canciones".into() },
+        ikers_music::ui::GroupRow { name: "Corto".into(), detail: "1 canción".into() },
+    ])));
+    app.set_playlist_names(ModelRc::new(VecModel::from(vec!["Mi lista".into()])));
     app.set_count("3 canciones".into());
     app.set_has_track(true);
+    app.set_android(std::env::var("IKM_ANDROID").is_ok());
     app.set_title("Una canción con un título larguísimo que no cabe en la fila del móvil".into());
     app.set_artist("Un artista con un nombre también muy largo".into());
     app.set_version("1.3.0-dev.9".into());
@@ -53,8 +59,8 @@ fn capturas() {
     let largo = "Novedades de la versión: ".to_string() + &"- Un cambio con bastante texto para comprobar que las notas no se salen del cuadro. ".repeat(40);
     app.set_update_notes(largo.into());
     app.set_update_version("1.3.0".into());
-    app.set_update_state(1);
-    app.set_import_open(true);
+    app.set_update_state(0);
+    app.set_import_open(false);
     app.set_import_tools(2);
     app.set_import_status("Descargando 3 de 40 · una canción con un título muy largo para ver el recorte".into());
     app.set_import_progress(0.3);
@@ -62,6 +68,12 @@ fn capturas() {
     app.set_import_log("línea de registro uno\nlínea de registro dos con mucho más texto para ver cómo se corta en pantallas pequeñas".into());
     for (name, w, h, view, open, tab) in [
         ("movil-lista", 390u32, 800u32, 0, false, 0),
+        ("movil-albumes", 390, 800, 2, false, 0),
+        ("movil-playlists", 390, 800, 5, false, 0),
+        ("pc-albumes", 1100, 720, 2, false, 0),
+        ("estrecho-360", 360, 640, 0, true, 0),
+        ("estrecho-360-list", 360, 640, 0, false, 0),
+        ("estrecho-320-list", 320, 640, 0, false, 0),
         ("movil-ajustes", 390, 1400, 6, false, 0),
         ("movil-reproduciendo", 390, 800, 0, true, 0),
         ("movil-letra", 390, 800, 0, true, 1),

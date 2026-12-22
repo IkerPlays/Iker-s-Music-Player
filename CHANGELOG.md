@@ -1,5 +1,6 @@
-Devbuild 1.3.0-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.11 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- PC: la ventana ya no se puede achicar tanto como para que se corte el menú de abajo ni los botones de Playlists.
 - Ajustes: el texto de ayuda del campo de cookies ya no se corta en el móvil.
 - Herramienta interna para sacar capturas de la interfaz sin abrir la app y revisar textos cortados.
 - Nueva prueba automática que lanza miles de textos raros (unicode, rutas, enlaces) contra los lectores de letras, listas y enlaces para asegurar que nunca se cierra la app.
