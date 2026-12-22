@@ -7,10 +7,11 @@ DIR="$HOME/.ikers-server"
 
 echo "==> Paquetes de Termux (python, ffmpeg, cloudflared, nodejs)"
 pkg update -y
-pkg install -y python ffmpeg cloudflared nodejs curl tur-repo
+pkg install -y python ffmpeg cloudflared nodejs curl
+# Repositorio de la comunidad con ruedas ya compiladas (si falla, spotDL se compilará más despacio)
+pkg install -y tur-repo || echo "(no se pudo añadir tur-repo; se seguirá sin él)"
 
 echo "==> spotDL (con ruedas ya compiladas para no compilar Rust)"
-pip install --upgrade pip
 pip install --extra-index-url https://termux-user-repository.github.io/pypi/ --prefer-binary spotdl yt-dlp
 
 echo "==> Puente del servidor"

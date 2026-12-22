@@ -275,7 +275,8 @@ const char *dl_http_message(long status)
     case 429: return "El servidor está ocupado, prueba en un momento";
     case 507: return "Al servidor le queda poco espacio en disco";
     case 501: return "El servidor no tiene el buscador (actualiza sus herramientas)";
-    case 502: case 504: return "Spotify no respondió";
+    case 404: case 405: return "La dirección de Netlify no es la de la API";
+    case 502: case 504: return "Netlify no pudo hablar con el servidor, prueba otra vez";
     case 503: return "El servidor de descargas está apagado";
     default: return "Error del servidor";
     }

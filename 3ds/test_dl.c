@@ -54,6 +54,7 @@ int main(void)
     for (size_t i = 0; i < sizeof(bad) / sizeof(*bad); i++) assert(!dl_detect_link(bad[i], out, sizeof(out), &sp));
 
     assert(strstr(dl_http_message(503), "apagado") && strstr(dl_http_message(401), "API key"));
+    assert(strstr(dl_http_message(404), "dirección") && strstr(dl_http_message(502), "Netlify") && strstr(dl_http_message(504), "prueba otra vez"));
 
     /* playlists */
     pl_clear();
