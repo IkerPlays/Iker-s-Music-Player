@@ -50,6 +50,8 @@ struct App {
     session: Session,
     data: PathBuf,
     tracks: Vec<Track>,
+    /// Texto de búsqueda de cada canción, ya normalizado (así teclear no repite el trabajo con toda la biblioteca).
+    haystacks: Vec<String>,
     by_id: HashMap<String, usize>,
     shown: Vec<usize>,
     favorites: HashSet<String>,
@@ -151,7 +153,8 @@ impl App {
         let g = w.global::<ui::App>();
         let view = g.get_view();
         let query = matching::normalize(&self.query);
-        let matches = |t: &Track| query.is_empty() || matching::contains_all(&matching::normalize(&format!("{} {} {} {}", t.title, t.artist, t.album, t.filename)), &query);
+        let haystacks = &self.haystacks;
+        let matches = |i: usize| query.is_empty() || haystacks.get(i).is_some_and(|h| matching::contains_all(h, &query));
         let group_of = |t: &Track| {
             let v = if view == 2 { &t.album } else { &t.artist };
             if v.is_empty() { "Desconocido".to_string() } else { v.clone() }
@@ -172,7 +175,7 @@ impl App {
             if let Some(list) = self.session.playlists.iter().find(|p| p.name == self.group) {
                 for key in &list.keys {
                     if let Some(&i) = by_key.get(key) {
-                        if matches(&self.tracks[i]) {
+                        if matches(i) {
                             self.shown.push(i);
                         }
                     }
@@ -180,7 +183,7 @@ impl App {
             }
         } else if (view == 2 || view == 3) && self.group.is_empty() {
             let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-            for t in self.tracks.iter().filter(|t| matches(t)) {
+            for t in self.tracks.iter().enumerate().filter(|(i, _)| matches(*i)).map(|(_, t)| t) {
                 *counts.entry(group_of(t)).or_default() += 1;
             }
             groups = counts
@@ -195,7 +198,7 @@ impl App {
                     4 => t.source != "local",
                     _ => true,
                 };
-                if inside && matches(t) {
+                if inside && matches(i) {
                     self.shown.push(i);
                 }
             }
@@ -370,6 +373,7 @@ impl App {
     }
 
     fn set_library(&mut self, tracks: Vec<Track>) {
+        self.haystacks = tracks.iter().map(|t| matching::normalize(&format!("{} {} {} {}", t.title, t.artist, t.album, t.filename))).collect();
         self.tracks = tracks;
         self.by_id = self.tracks.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
         self.platform.update_tracks(&self.tracks);
@@ -1397,6 +1401,7 @@ impl Controller {
             settings,
             data,
             tracks: Vec::new(),
+            haystacks: Vec::new(),
             by_id: HashMap::new(),
             shown: Vec::new(),
             query: String::new(),
