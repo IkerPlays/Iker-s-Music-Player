@@ -245,6 +245,20 @@ class Config_(unittest.TestCase):
         self.assertEqual(ok.problems(), [])
         self.assertTrue(srv.Config({"BRIDGE_SECRET": "a" * 30, "LOCAL_TOKEN": "b" * 20, "NETLIFY_URL": "http://x", "REGISTER_KEY": "c" * 30}).problems())
 
+    def test_log_goes_to_file_and_never_grows_without_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.log"
+            os.environ["LOG_FILE"] = str(p)
+            try:
+                srv.log("hola")
+                self.assertIn("hola", p.read_text())
+                p.write_text("x" * ((1 << 20) + 5))
+                srv.log("otra")
+                self.assertEqual(p.read_text().count("otra"), 1)
+                self.assertLess(p.stat().st_size, 200)
+            finally:
+                del os.environ["LOG_FILE"]
+
     def test_system_tools_and_optional_yubal(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = srv.Config({"TOOLS_DIR": d, "OPTIONAL_TOOLS": "yubal", "SPOTDL_EXTRA": "--yt-dlp-args '--js-runtimes node'"})

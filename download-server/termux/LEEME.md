@@ -18,6 +18,7 @@ termux-setup-storage                 # permite guardar en la carpeta Música del
 ## Usar
 - **INICIAR**: `sh ~/.ikers-server/iniciar.sh` (o el acceso directo «INICIAR-servidor» de Termux:Widget). Espera a ver `ENCENDIDO`.
 - **PARAR**: `Ctrl+C` en esa sesión, o `sh ~/.ikers-server/parar.sh`.
+- Si algo falla, mira el registro: `tail -n 40 ~/.ikers-server/servidor.log` (solo contiene estados y errores, nunca claves).
 - Las canciones se guardan en `DOWNLOAD_DIR` (por defecto `~/Music/Importadas`).
 
 ## Ajustes de Android imprescindibles
@@ -28,7 +29,7 @@ termux-setup-storage                 # permite guardar en la carpeta Música del
 
 ## Limitaciones conocidas
 - **Yubal no se instala**: las listas de YouTube Music se rechazan con un mensaje claro. Spotify sí funciona (spotDL).
-- yt-dlp necesita un motor JavaScript para YouTube: se usa **Node** (`--js-runtimes node`, ya configurado en `SPOTDL_EXTRA`). Deno no corre en Termux.
+- yt-dlp necesita un motor JavaScript para YouTube: se usa **Node** (`--js-runtimes node`, ya configurado en `SPOTDL_EXTRA`; la opción `--yt-dlp-args` existe en spotDL 4.6.0 y la acepta yt-dlp 2026.12). Deno no corre en Termux.
 - Si YouTube bloquea, hace falta un `cookies.txt` (`COOKIES_FILE` en `config.env`).
 - La dirección del túnel cambia cada vez que inicias el servidor (es normal).
 - Si `pip` tarda mucho o falla compilando Rust/pydantic, instala de nuevo con `pip install --prefer-binary` o usa el instalador comunitario de spotDL para Termux.

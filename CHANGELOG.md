@@ -1,4 +1,7 @@
-Devbuild 1.3.0-dev.3 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Servidor: registro de estados y errores (sin claves) en stderr y, si se pide, en un archivo; en Termux queda en servidor.log.
+- Paquete de herramientas nuevo (importer-12): pulsa «Actualizar herramientas» en Importar playlist.
 
 - Servidor de descargas: mensajes de error más claros (dirección de Netlify mal escrita, sin Internet, Netlify caído o demasiadas peticiones).
 

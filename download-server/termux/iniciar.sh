@@ -13,6 +13,7 @@ LOCAL_TOKEN="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 export LOCAL_TOKEN
 export SPOTDL_EXTRA="${SPOTDL_EXTRA:---yt-dlp-args '--js-runtimes node'}"
 export TOOLS_DIR="$DIR/herramientas"
+export LOG_FILE="$DIR/servidor.log"
 mkdir -p "$TOOLS_DIR"
 export DOWNLOAD_DIR="${DOWNLOAD_DIR:-$HOME/Music/Importadas}"
 command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock

@@ -46,6 +46,28 @@ def now() -> float:
     return time.time()
 
 
+_log_lock = threading.Lock()
+
+
+def log(msg: str) -> None:
+    """Una línea con hora en stderr y, si LOG_FILE está definido, en ese archivo (se vacía al pasar de 1 MB).
+    Nunca se escriben claves ni tokens: solo estados y errores."""
+    line = f"{time.strftime('%H:%M:%S')} {msg}"
+    print(line, file=sys.stderr, flush=True)
+    path = os.environ.get("LOG_FILE", "")
+    if not path:
+        return
+    with _log_lock:
+        try:
+            p = Path(path)
+            if p.exists() and p.stat().st_size > 1 << 20:
+                p.write_text("", encoding="utf-8")
+            with p.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+
 def iso(ts: float | None) -> str | None:
     return None if ts is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
@@ -587,6 +609,7 @@ class JobManager:
                     job.status, job.finished = CANCELLED, now()
                     continue
                 job.status, job.started = PROCESSING, now()
+            log(f"trabajo {job.id} ({job.engine}) empieza")
             try:
                 (self.engines.spotify if job.engine == "spotify" else self.engines.youtube)(job)
                 job.status = COMPLETED
@@ -595,6 +618,7 @@ class JobManager:
             except Exception as e:  # noqa: BLE001 - se informa al usuario, no se tumba el servidor
                 job.status, job.error = FAILED, str(e)[:500]
             job.finished = now()
+            log(f"trabajo {job.id} termina: {job.status}" + (f" ({job.error})" if job.error else ""))
 
     def stop(self) -> None:
         """Deja de aceptar, cancela todo y mata los procesos."""
@@ -744,11 +768,11 @@ class Bridge:
                 return
             self.step = ""
             self.phase, self.online_at = "online", now()
-            print("ENCENDIDO" + (f" {self.tunnel.url}" if self.tunnel and self.tunnel.url else ""), file=sys.stderr, flush=True)
+            log("ENCENDIDO" + (f" {self.tunnel.url}" if self.tunnel and self.tunnel.url else ""))
         except Exception as e:  # noqa: BLE001
             self.error = (f"{self.step}: " if self.step else "") + str(e)[:300]
             self.phase = "error"
-            print("ERROR " + self.error, file=sys.stderr, flush=True)
+            log("ERROR " + self.error)
             self.shutdown("error al arrancar", final_phase="error")
 
     def _check_tools(self) -> None:
