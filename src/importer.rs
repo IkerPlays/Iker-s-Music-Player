@@ -209,7 +209,7 @@ impl Tools {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
             // Solo archivos sueltos y con nombre sencillo.
-            let name = entry.name().to_string();
+            let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
             if entry.is_dir() || name.contains('/') || name.contains('\\') || name.starts_with('.') || name.is_empty() {
                 continue;
             }
@@ -789,6 +789,36 @@ mod tests {
     #[test]
     fn path_keys_ignore_separators() {
         assert_eq!(path_key("a\\b/c.mp3"), path_key("a/b\\c.mp3"));
+    }
+
+    #[test]
+    fn unpack_only_keeps_plain_files_from_the_pack() {
+        use std::io::Write;
+        let data = std::env::temp_dir().join(format!("ikers-unpack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let tools = Tools::new(&data);
+        std::fs::create_dir_all(&tools.dir).unwrap();
+        let zip_path = data.join("pack.zip");
+        {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            for t in TOOLS {
+                w.start_file(format!("{t}{EXE}"), opts).unwrap();
+                w.write_all(b"x").unwrap();
+            }
+            for evil in ["../fuera.txt", "sub/dentro.txt", ".oculto"] {
+                w.start_file(evil, opts).unwrap();
+                w.write_all(b"mal").unwrap();
+            }
+            w.finish().unwrap();
+        }
+        tools.unpack(&zip_path).unwrap();
+        for t in TOOLS {
+            assert!(tools.exe(t).exists(), "falta {t}");
+        }
+        assert!(!data.join("fuera.txt").exists() && !tools.dir.join("sub").exists() && !tools.dir.join(".oculto").exists());
+        assert!(!data.join("herramientas").join("fuera.txt").exists());
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

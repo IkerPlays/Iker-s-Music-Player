@@ -50,6 +50,9 @@ jobs:
         run: cd download-server/local && python3 -m unittest -v
       - name: Servidor de descargas (API de Netlify)
         run: cd download-server/netlify && node --test test/*.test.mjs
+      - name: Vulnerabilidades en dependencias (aviso, no bloquea)
+        continue-on-error: true
+        run: cargo install cargo-audit --locked && cargo audit
       - name: Letras con los servicios reales
         continue-on-error: true
         run: cargo run --example probe

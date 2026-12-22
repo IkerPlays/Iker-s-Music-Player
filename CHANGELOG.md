@@ -1,4 +1,7 @@
-Devbuild 1.3.0-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+
+- Seguridad: librería zip actualizada (6 avisos de seguridad resueltos) y prueba de que el paquete de herramientas no puede escribir fuera de su carpeta.
+- La compilación avisa si aparecen vulnerabilidades nuevas en las dependencias.
 
 - Servidor: registro de estados y errores (sin claves) en stderr y, si se pide, en un archivo; en Termux queda en servidor.log.
 - Paquete de herramientas nuevo (importer-12): pulsa «Actualizar herramientas» en Importar playlist.
