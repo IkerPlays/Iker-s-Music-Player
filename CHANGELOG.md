@@ -1,5 +1,7 @@
-Devbuild 1.3.0-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Ajustes: el texto de ayuda del campo de cookies ya no se corta en el móvil.
+- Herramienta interna para sacar capturas de la interfaz sin abrir la app y revisar textos cortados.
 - Nueva prueba automática que lanza miles de textos raros (unicode, rutas, enlaces) contra los lectores de letras, listas y enlaces para asegurar que nunca se cierra la app.
 - Servidor local: una lista .m3u con rutas raras ya no puede apuntar fuera de la carpeta de descargas ni a archivos que no sean canciones.
 - Android: las copias de seguridad automáticas de Google quedan desactivadas, porque los ajustes guardan la clave del servidor de descargas.

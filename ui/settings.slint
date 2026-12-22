@@ -143,7 +143,7 @@ export component SettingsView inherits ScrollView {
             LineEdit { placeholder-text: "API key"; input-type: password; text <=> App.ds-api-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             LineEdit { placeholder-text: "Secreto del puente (BRIDGE_SECRET)"; input-type: password; text <=> App.ds-bridge-secret; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             LineEdit { placeholder-text: "Clave de registro (REGISTER_KEY)"; input-type: password; text <=> App.ds-register-key; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
-            LineEdit { placeholder-text: "Opcional: ruta de cookies.txt de YouTube (si YouTube bloquea las descargas)"; text <=> App.import-cookies; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
+            LineEdit { placeholder-text: "Opcional: cookies.txt de YouTube (si bloquea)"; text <=> App.import-cookies; enabled: App.ds-phase == 0; accepted => { App.ds-changed(); } }
             Text { text: "Tu ordenador solo ofrece el servicio mientras esté encendido aquí. Al detenerlo o cerrar la app queda desconectado del todo y nada se reconecta solo."; color: Theme.dim; font-size: 11px; wrap: word-wrap; }
             DsClient { }
         }
