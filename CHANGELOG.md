@@ -1,5 +1,6 @@
-Devbuild 1.3.0-dev.8 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Nueva prueba automática que lanza miles de textos raros (unicode, rutas, enlaces) contra los lectores de letras, listas y enlaces para asegurar que nunca se cierra la app.
 - Servidor local: una lista .m3u con rutas raras ya no puede apuntar fuera de la carpeta de descargas ni a archivos que no sean canciones.
 - Android: las copias de seguridad automáticas de Google quedan desactivadas, porque los ajustes guardan la clave del servidor de descargas.
 - 3DS: los errores 404, 502 y 504 del servidor ya no dicen «Spotify no respondió» (podían ser otra cosa) y explican qué pasa.
