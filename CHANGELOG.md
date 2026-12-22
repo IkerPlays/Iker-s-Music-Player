@@ -1,5 +1,6 @@
-Devbuild 1.3.0-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.7 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Android: las copias de seguridad automáticas de Google quedan desactivadas, porque los ajustes guardan la clave del servidor de descargas.
 - 3DS: los errores 404, 502 y 504 del servidor ya no dicen «Spotify no respondió» (podían ser otra cosa) y explican qué pasa.
 - Instalador de Termux más tolerante.
 
