@@ -311,14 +311,16 @@ def leading_number(p: Path) -> int:
     return int(m.group()) if m else 10**12
 
 
-def parse_m3u(text: str, base: Path) -> list[Path]:
+def parse_m3u(text: str, base: Path, root: Path | None = None) -> list[Path]:
+    root = (root or base).resolve()
     out = []
     for line in text.lstrip("\ufeff").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         p = Path(os.path.normpath(base / line.replace("\\", "/")))
-        if p.exists():
+        # Solo canciones de verdad y dentro de la carpeta de descargas: una línea rara no saca nada de fuera.
+        if p.suffix.lower() == f".{AUDIO}" and root in p.resolve().parents and p.is_file():
             out.append(p)
     return out
 
@@ -524,7 +526,7 @@ class Engines:
         lists = [p for p in (base / "_Playlists").glob("*.m3u*") if p.stat().st_mtime >= started]
         if lists:
             newest = max(lists, key=lambda p: p.stat().st_mtime)
-            files = parse_m3u(newest.read_text("utf-8", "replace"), newest.parent)
+            files = parse_m3u(newest.read_text("utf-8", "replace"), newest.parent, base)
             job.name = newest.stem
         if not files:
             files = sorted(fresh, key=lambda p: (str(p.parent), leading_number(p), str(p)))

@@ -148,6 +148,18 @@ esac''')
         self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=0-1048575"}), (206, b"defgh"))
         self.assertEqual(self.call("GET", f"/bridge/jobs/{job['id']}/file?index=0", headers={"Range": "bytes=9-"})[0], 416)
 
+    def test_m3u_cannot_point_outside_the_download_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "dl"
+            (root / "_Playlists").mkdir(parents=True)
+            (root / "A").mkdir()
+            (root / "A" / "uno.mp3").write_bytes(b"x")
+            (Path(d) / "fuera.mp3").write_bytes(b"x")
+            (root / "A" / "nota.txt").write_text("x")
+            text = "#EXTM3U\n../A/uno.mp3\n../../fuera.mp3\n../A/nota.txt\n/etc/passwd\n"
+            got = srv.parse_m3u(text, root / "_Playlists", root)
+            self.assertEqual([p.name for p in got], ["uno.mp3"])
+
     def test_youtube_job_keeps_m3u_order(self):
         _, job = self.call("POST", "/bridge/jobs", {"engine": "youtube-music", "url": YT})
         done = self.wait_job(job["id"])
