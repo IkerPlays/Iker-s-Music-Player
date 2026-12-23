@@ -75,6 +75,19 @@ fn capturas() {
     app.set_queue(ModelRc::new(VecModel::from(vec![fila("Una canción con un título larguísimo que no cabe en la fila del móvil", "Un artista con un nombre también muy largo", true), fila("Bad Guy", "Billie Eilish", false)])));
     app.set_toast("Un aviso bastante largo para ver cómo se muestra en el móvil sin cortarse feo".into());
     app.set_versions(ModelRc::new(VecModel::from(vec!["Versión original · 3:14".into(), "Versión en vivo de otro grupo muy largo · 4:02".into()])));
+    if std::env::var("IKM_IMPORT").is_ok() {
+        app.set_import_open(true);
+        app.set_import_tools(2);
+        app.set_import_busy(true);
+        app.set_import_status("Descargando 3 de 40 · una canción con un título muy largo para ver el recorte".into());
+        app.set_import_progress(0.3);
+        app.set_import_log("línea de registro uno\nlínea de registro dos con mucho más texto para ver cómo se corta en pantallas pequeñas".into());
+    }
+    if std::env::var("IKM_VACIA").is_ok() {
+        app.set_tracks(ModelRc::default());
+        app.set_count("0 canciones".into());
+        app.set_has_track(false);
+    }
     for (name, w, h, view, open, tab) in [
         ("movil-cola", 390u32, 800u32, 0, true, 2),
         ("movil-lista", 390, 800, 0, false, 0),

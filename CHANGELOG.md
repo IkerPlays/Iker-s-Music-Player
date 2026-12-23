@@ -1,5 +1,6 @@
-Versión 1.3.0: más rápida al buscar, interfaz pulida, servidor de descargas más fiable (también en Android con Termux, experimental) y más seguridad.
+Devbuild 1.3.1-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Dependencias actualizadas a sus últimas versiones de parche (tokio, smallvec, rustix, thiserror, etc.); sin vulnerabilidades conocidas.
 - Servidor de descargas (Netlify): el estado encendido/apagado se lee con consistencia fuerte, para que al pulsar STOP se vea apagado al instante y no hasta 60 s después.
 - Al cambiar de canción o marcar favoritas, la lista se actualiza más rápido en bibliotecas grandes (solo se comprueban las marcas, no se reconstruye cada fila).
 - Buscar mientras escribes va mucho más rápido en bibliotecas grandes (el texto de cada canción se prepara una sola vez).
