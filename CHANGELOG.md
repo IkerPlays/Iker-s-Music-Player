@@ -1,5 +1,6 @@
-Devbuild 1.3.0-dev.14 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.0-dev.15 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- Servidor de descargas (Netlify): el estado encendido/apagado se lee con consistencia fuerte, para que al pulsar STOP se vea apagado al instante y no hasta 60 s después.
 - Al cambiar de canción o marcar favoritas, la lista se actualiza más rápido en bibliotecas grandes (solo se comprueban las marcas, no se reconstruye cada fila).
 - Buscar mientras escribes va mucho más rápido en bibliotecas grandes (el texto de cada canción se prepara una sola vez).
 - Los avisos largos (errores de descarga, etc.) ahora se leen enteros en dos líneas en vez de cortarse con «…», y con el reproductor a pantalla completa salen arriba para no taparlo.
