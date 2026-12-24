@@ -180,7 +180,8 @@ pub fn lyrics_from(description: &str) -> Option<String> {
         verses.push(l.to_string());
     }
     let long = verses.iter().filter(|l| l.chars().count() > 90).count();
-    if verses.len() < 6 || long * 10 > verses.len() * 3 {
+    // Con el título «Lyrics» basta con pocas líneas; sin él se exige que parezca una canción entera.
+    if verses.len() < if labelled { 3 } else { 6 } || long * 10 > verses.len() * 3 {
         return None;
     }
     Some(verses.join("\n"))
@@ -244,6 +245,15 @@ The fire in my heart<br>Is calling me home<br>Tearing worlds apart<br>I&#x27;m n
     fn sin_etiqueta_lyrics_vale_una_descripcion_que_es_toda_letra() {
         let d = "uno dos\ntres cuatro\ncinco seis\nsiete ocho\nnueve diez\nonce doce\n[Coro]\ntrece catorce";
         assert_eq!(lyrics_from(d).unwrap().lines().count(), 7);
+    }
+
+    #[test]
+    fn la_descripcion_real_de_violet_blue_se_entiende() {
+        let d = "Yo! Here's the second track off my EP Hold Tight. Went with a bossa nova vibe.\n\n\nYou can check out the EP with the link below if ya want!\n\nhttps://linktr.ee/ajlasalle\n\nAs always, thanks for listening!\n\nPeace!\n\nAJ\n\n\n\nLyrics\n\nViolet Blue, I've got eyes for you\n\nThough nothing new, what I say is true\n\nRising Moon, is there room for two?\n\nHoping that these words I sing will reach you soon";
+        assert_eq!(
+            lyrics_from(d).unwrap(),
+            "Violet Blue, I've got eyes for you\nThough nothing new, what I say is true\nRising Moon, is there room for two?\nHoping that these words I sing will reach you soon"
+        );
     }
 
     #[test]
