@@ -43,6 +43,9 @@ struct Import {
     pending: Option<(importer::Imported, u8)>,
 }
 
+/// Velocidades que va recorriendo el botón del reproductor.
+const SPEEDS: [(f32, &str); 5] = [(1.0, "1×"), (1.25, "1.25×"), (1.5, "1.5×"), (2.0, "2×"), (0.75, "0.75×")];
+
 struct App {
     window: slint::Weak<AppWindow>,
     platform: Platform,
@@ -74,6 +77,8 @@ struct App {
     last_volumes: String,
     last_volume_check: Instant,
     last_save: Instant,
+    /// Posición en `SPEEDS` (no se guarda: cada vez que se abre la app vuelve a 1×).
+    speed_at: usize,
     last_update_check: Instant,
     toast_until: Option<Instant>,
     sleep_at: Option<Instant>,
@@ -1426,6 +1431,7 @@ impl Controller {
             last_volumes: String::new(),
             last_volume_check: now,
             last_save: now,
+            speed_at: 0,
             last_update_check: now,
             toast_until: None,
             sleep_at: None,
@@ -1639,6 +1645,14 @@ impl Controller {
             let end = a.duration();
             let to = (a.platform.player().state().position + secs as f64).max(0.0);
             a.platform.player().seek(if end > 0.0 { to.min(end) } else { to });
+        });
+        on!(on_cycle_speed, |a| {
+            a.speed_at = (a.speed_at + 1) % SPEEDS.len();
+            let (speed, label) = SPEEDS[a.speed_at];
+            a.platform.player().set_speed(speed);
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_speed_label(label.into());
+            }
         });
         on!(on_set_volume, |a, v: f32| {
             a.settings.volume = v;

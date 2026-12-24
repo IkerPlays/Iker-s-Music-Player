@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 struct Shared {
     gains: [AtomicU32; 5],
     gains_version: AtomicU32,
+    /// Velocidad de reproducción (bits de un f32; 1.0 = normal).
+    speed: AtomicU32,
     levels: [AtomicU32; BARS],
     /// La salida de audio ha dejado de funcionar y hay que abrir otra.
     lost: AtomicBool,
@@ -64,6 +66,14 @@ struct Voice {
     preamp: f32,
     channel: usize,
     window: Vec<f32>,
+    // Cambio de velocidad: se interpola entre dos fotogramas (un sample por canal) seguidos.
+    frame_a: Vec<f32>,
+    frame_b: Vec<f32>,
+    has_b: bool,
+    primed: bool,
+    ended: bool,
+    out_ch: usize,
+    t: f64,
 }
 
 impl Voice {
@@ -77,6 +87,13 @@ impl Voice {
             preamp: 1.0,
             channel: 0,
             window: Vec::with_capacity(WINDOW),
+            frame_a: Vec::new(),
+            frame_b: Vec::new(),
+            has_b: false,
+            primed: false,
+            ended: false,
+            out_ch: 0,
+            t: 0.0,
         };
         v.configure();
         v
@@ -112,10 +129,20 @@ impl Voice {
     }
 }
 
-impl Iterator for Voice {
-    type Item = f32;
+impl Voice {
+    fn read_frame(&mut self, out: &mut Vec<f32>) -> bool {
+        out.clear();
+        for _ in 0..self.stream.channels.max(1) {
+            match self.raw_next() {
+                Some(x) => out.push(x),
+                None => return false,
+            }
+        }
+        true
+    }
 
-    fn next(&mut self) -> Option<f32> {
+    /// Siguiente sample ya ecualizado, sin cambio de velocidad.
+    fn raw_next(&mut self) -> Option<f32> {
         let mut x = self.stream.sample()?;
         if self.channel == 0 {
             self.window.push(x);
@@ -141,6 +168,55 @@ impl Iterator for Voice {
     }
 }
 
+impl Iterator for Voice {
+    type Item = f32;
+
+    /// Velocidad como en un tocadiscos: se salta (o repite) parte de los fotogramas interpolando, así que
+    /// también cambia el tono. A 1× sale exactamente lo que se decodifica.
+    fn next(&mut self) -> Option<f32> {
+        if self.ended {
+            return None;
+        }
+        let ch = self.stream.channels.max(1) as usize;
+        if !self.primed {
+            let mut a = std::mem::take(&mut self.frame_a);
+            let ok = self.read_frame(&mut a);
+            self.frame_a = a;
+            if !ok {
+                self.ended = true;
+                return None;
+            }
+            let mut b = std::mem::take(&mut self.frame_b);
+            self.has_b = self.read_frame(&mut b);
+            self.frame_b = b;
+            self.t = 0.0;
+            self.out_ch = 0;
+            self.primed = true;
+        }
+        let c = self.out_ch;
+        let t = self.t as f32;
+        let x = if t == 0.0 || !self.has_b { self.frame_a[c] } else { self.frame_a[c] * (1.0 - t) + self.frame_b[c] * t };
+        self.out_ch += 1;
+        if self.out_ch == ch {
+            self.out_ch = 0;
+            let speed = f32::from_bits(self.shared.speed.load(Relaxed));
+            self.t += if speed.is_finite() { speed.clamp(0.5, 2.0) as f64 } else { 1.0 };
+            while self.t >= 1.0 {
+                self.t -= 1.0;
+                if !self.has_b {
+                    self.ended = true;
+                    break;
+                }
+                std::mem::swap(&mut self.frame_a, &mut self.frame_b);
+                let mut b = std::mem::take(&mut self.frame_b);
+                self.has_b = self.read_frame(&mut b);
+                self.frame_b = b;
+            }
+        }
+        Some(x)
+    }
+}
+
 impl Source for Voice {
     fn current_span_len(&self) -> Option<usize> {
         None
@@ -157,6 +233,8 @@ impl Source for Voice {
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         self.stream.seek(pos);
         self.channel = 0;
+        self.primed = false;
+        self.ended = false;
         self.window.clear();
         self.filters.iter_mut().flatten().for_each(|f| f.z = [0.0; 2]);
         Ok(())
@@ -170,6 +248,9 @@ pub struct DesktopPlayer {
     tracks: HashMap<String, Track>,
     shared: Arc<Shared>,
     volume: f32,
+    speed: f32,
+    /// (posición en la canción, posición que decía rodio) en el último cambio de velocidad, salto o carga.
+    anchor: (f64, f64),
     duration: f64,
     failures: usize,
     /// Posición y si sonaba cuando se perdió la salida; y último intento.
@@ -180,13 +261,17 @@ pub struct DesktopPlayer {
 
 impl DesktopPlayer {
     pub fn new(queue: Queue) -> Self {
+        let shared = Shared::default();
+        shared.speed.store(1.0f32.to_bits(), Relaxed);
         DesktopPlayer {
             sink: None,
             deck: None,
             queue,
             tracks: HashMap::new(),
-            shared: Arc::default(),
+            shared: Arc::new(shared),
             volume: 1.0,
+            speed: 1.0,
+            anchor: (0.0, 0.0),
             duration: 0.0,
             failures: 0,
             recover: None,
@@ -232,11 +317,13 @@ impl DesktopPlayer {
         deck.set_volume(volume * volume);
         deck.pause();
         deck.append(voice);
+        self.anchor = (0.0, 0.0);
         if position > 0.5 {
             // Se pide desde otro hilo: la respuesta la da el hilo de audio.
             deck.play();
             let _ = deck.try_seek(Duration::from_secs_f64(position));
             deck.pause();
+            self.anchor = (position, position);
         }
         if play {
             deck.play();
@@ -256,6 +343,12 @@ impl DesktopPlayer {
                 break;
             }
         }
+    }
+
+    /// Posición dentro de la canción. rodio cuenta tiempo de salida, que a otra velocidad no es el de la canción.
+    fn src_pos(&self) -> f64 {
+        let Some(d) = &self.deck else { return 0.0 };
+        (self.anchor.0 + (d.get_pos().as_secs_f64() - self.anchor.1) * self.speed as f64).max(0.0)
     }
 
     fn playing(&self) -> bool {
@@ -294,8 +387,8 @@ impl DesktopPlayer {
         let stuck = self.moving.1.elapsed() >= Duration::from_secs(3);
         if (self.shared.lost.swap(false, Relaxed) || stuck) && self.recover.is_none() {
             self.moving.1 = Instant::now();
-            if let Some(d) = &self.deck {
-                self.recover = Some((d.get_pos().as_secs_f64(), self.playing(), Instant::now()));
+            if self.deck.is_some() {
+                self.recover = Some((self.src_pos(), self.playing(), Instant::now()));
             }
             self.deck = None;
             self.sink = None;
@@ -330,7 +423,7 @@ impl Player for DesktopPlayer {
     fn state(&mut self) -> State {
         State {
             id: self.queue.current().map(str::to_owned),
-            position: self.deck.as_ref().map(|d| d.get_pos().as_secs_f64()).unwrap_or(0.0),
+            position: self.src_pos(),
             duration: self.duration,
             playing: self.playing(),
             shuffle: self.queue.shuffle,
@@ -384,6 +477,7 @@ impl Player for DesktopPlayer {
             if paused {
                 d.pause();
             }
+            self.anchor = (secs, secs);
         }
     }
 
@@ -423,6 +517,16 @@ impl Player for DesktopPlayer {
         self.volume = volume.clamp(0.0, 1.0);
         if let Some(d) = &self.deck {
             d.set_volume(self.volume * self.volume);
+        }
+    }
+
+    fn set_speed(&mut self, speed: f32) {
+        // La posición se fija con la velocidad vieja antes de cambiar.
+        let here = self.src_pos();
+        self.speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
+        self.shared.speed.store(self.speed.to_bits(), Relaxed);
+        if let Some(d) = &self.deck {
+            self.anchor = (here, d.get_pos().as_secs_f64());
         }
     }
 
@@ -476,6 +580,62 @@ mod tests {
                 // Con la ganancia máxima nunca se dispara.
                 assert!(gain_at(Biquad::peaking(freq, 12.0, rate), freq.min(rate * 0.4), rate) < 6.0);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+
+    /// WAV de 16 bits y 2 canales con `frames` fotogramas: el canal izquierdo sube de 0 a casi 1.
+    fn wav(frames: usize) -> std::path::PathBuf {
+        let mut data = Vec::new();
+        for i in 0..frames {
+            let v = ((i as f32 / frames as f32) * 30000.0) as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut f = Vec::new();
+        f.extend_from_slice(b"RIFF");
+        f.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        f.extend_from_slice(b"WAVEfmt ");
+        f.extend_from_slice(&16u32.to_le_bytes());
+        f.extend_from_slice(&1u16.to_le_bytes());
+        f.extend_from_slice(&2u16.to_le_bytes());
+        f.extend_from_slice(&8000u32.to_le_bytes());
+        f.extend_from_slice(&32000u32.to_le_bytes());
+        f.extend_from_slice(&4u16.to_le_bytes());
+        f.extend_from_slice(&16u16.to_le_bytes());
+        f.extend_from_slice(b"data");
+        f.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        f.extend_from_slice(&data);
+        let path = std::env::temp_dir().join(format!("ikm-speed-{}-{frames}.wav", std::process::id()));
+        std::fs::write(&path, f).unwrap();
+        path
+    }
+
+    fn voice(path: &Path, speed: f32) -> Voice {
+        let shared = Shared::default();
+        shared.speed.store(speed.to_bits(), Relaxed);
+        let stream = Stream::open(std::fs::File::open(path).unwrap(), "wav").expect("wav");
+        Voice::new(stream, Arc::new(shared))
+    }
+
+    #[test]
+    fn la_velocidad_cambia_cuanto_dura_y_a_1x_no_toca_nada() {
+        let path = wav(8000);
+        let normal: Vec<f32> = voice(&path, 1.0).collect();
+        let doble: Vec<f32> = voice(&path, 2.0).collect();
+        let lenta: Vec<f32> = voice(&path, 0.5).collect();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(normal.len(), 16000);
+        assert!((doble.len() as i64 - 8000).abs() <= 4, "2x: {}", doble.len());
+        assert!((lenta.len() as i64 - 32000).abs() <= 4, "0.5x: {}", lenta.len());
+        // La rampa sigue subiendo, sin saltos raros, a cualquier velocidad.
+        for v in [&normal, &doble, &lenta] {
+            let left: Vec<f32> = v.iter().step_by(2).copied().collect();
+            assert!(left.windows(2).all(|w| w[1] >= w[0] - 1e-4));
         }
     }
 }

@@ -124,6 +124,9 @@ impl Player for AndroidPlayer {
         (self.last.queue.clone(), self.last.index)
     }
     fn set_volume(&mut self, _volume: f32) {}
+    fn set_speed(&mut self, speed: f32) {
+        call("speed", &speed.to_string());
+    }
     fn set_eq(&mut self, gains: [f32; 5]) {
         call("eq", &json!(gains).to_string());
     }

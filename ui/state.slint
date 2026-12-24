@@ -108,6 +108,8 @@ export global App {
     callback set-volume(float);
     callback toggle-shuffle();
     callback cycle-repeat();
+    in property <string> speed-label: "1×";
+    callback cycle-speed();
 
     in property <[TrackRow]> queue;
     callback jump(int);

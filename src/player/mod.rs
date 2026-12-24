@@ -41,6 +41,8 @@ pub trait Player {
     fn queue(&mut self) -> (Vec<String>, usize);
     fn set_volume(&mut self, volume: f32);
     fn set_eq(&mut self, gains: [f32; 5]);
+    /// Velocidad de reproducción (1.0 = normal).
+    fn set_speed(&mut self, speed: f32);
     /// Niveles 0..1 para el visualizador.
     fn levels(&mut self) -> [f32; BARS];
 }

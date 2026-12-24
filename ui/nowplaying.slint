@@ -87,8 +87,14 @@ component Controls inherits VerticalLayout {
     }
     Bar { value: App.progress; moved(v) => { App.seek(v); } }
     HorizontalLayout {
-        Text { text: App.elapsed; color: Theme.dim; font-size: 11px; }
-        Text { text: App.total; color: Theme.dim; font-size: 11px; horizontal-alignment: right; }
+        Text { text: App.elapsed; color: Theme.dim; font-size: 11px; vertical-alignment: center; }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 30px;
+            Text { text: App.speed-label; color: App.speed-label == "1×" ? Theme.dim : Theme.accent; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { width: 72px; clicked => { App.cycle-speed(); } }
+        }
+        Text { text: App.total; vertical-alignment: center; color: Theme.dim; font-size: 11px; horizontal-alignment: right; }
     }
     HorizontalLayout {
         alignment: space-between;

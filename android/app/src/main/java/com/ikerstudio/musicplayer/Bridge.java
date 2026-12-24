@@ -206,6 +206,9 @@ final class Bridge {
                         controller.setRepeatMode(controller.getRepeatMode() == Player.REPEAT_MODE_OFF ? Player.REPEAT_MODE_ALL
                             : controller.getRepeatMode() == Player.REPEAT_MODE_ALL ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
                         break;
+                    case "speed":
+                        controller.setPlaybackSpeed(Math.max(0.5f, Math.min(2f, Float.parseFloat(arg))));
+                        break;
                     case "eq": {
                         JSONArray g = new JSONArray(arg);
                         double[] gains = new double[g.length()];

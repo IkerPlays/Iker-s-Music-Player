@@ -7,6 +7,7 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 - Reconocimiento por el sonido con [AcoustID](https://acoustid.org): viene activado con la clave de la app; si el nombre del archivo no da con la canción, se identifica por su huella de audio y se busca con el nombre verdadero. Puedes poner tu propia clave en Ajustes.
 - Sigue sonando en segundo plano.
 - Carátulas: si la canción no trae la suya, se busca en Internet (iTunes) y se guarda; se puede desactivar en Ajustes.
+- Velocidad de reproducción (0.75×, 1.25×, 1.5× y 2×) con un toque en el reproductor.
 - Ecualizador, temporizador, favoritas, cola, playlists (crear, renombrar, borrar) y orden de las listas (original, título, artista, recientes).
 - Playlists en M3U: en PC se exportan a `.m3u8` y se abren `.m3u`/`.m3u8` de otros reproductores. La búsqueda de la biblioteca no depende del orden de las palabras.
 - Descargas desde tu propio servidor (PC, Android y 3DS): busca en Spotify o pega un enlace. Ver «Servidor de descargas».
