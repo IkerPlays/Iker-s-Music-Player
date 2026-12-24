@@ -1792,6 +1792,34 @@ impl Controller {
                 a.show_lyrics();
             }
         });
+        on!(on_paste_lyrics, |a, text: SharedString| {
+            let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            if lines.len() < 2 {
+                a.toast("Pega la letra entera (varias líneas)");
+                return;
+            }
+            let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() else { return };
+            let l = a.lyrics.get_or_insert_with(Lyrics::default);
+            l.versions.push(lyrics::Version {
+                title: t.title.clone(),
+                artist: t.artist.clone(),
+                source: "Pegada por ti".into(),
+                duration: t.duration,
+                length: matching::Length::Exact,
+                score: 1.0,
+                synced: Vec::new(),
+                plain: lines.join("\n"),
+                instrumental: false,
+            });
+            l.chosen = l.versions.len() - 1;
+            l.offset_ms = 0;
+            l.anchors.clear();
+            l.auto_aligned = false;
+            l.keep_order();
+            a.save_lyrics();
+            a.show_lyrics();
+            a.toast("Letra guardada. Pulsa «Sincronizar letra» para ponerle tiempos");
+        });
         on!(on_rec_start, |a| {
             let Some(v) = a.lyrics.as_ref().and_then(|l| l.current()) else { return };
             let lines: Vec<String> = v.plain.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();

@@ -1,4 +1,4 @@
-import { LineEdit, ScrollView } from "std-widgets.slint";
+import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Chip } from "widgets.slint";
 import { App } from "state.slint";
@@ -149,6 +149,9 @@ export component LyricsView inherits VerticalLayout {
             accepted(t) => { App.find-lyrics(t); root.searching = false; }
         }
         Chip { text: "Reconocer por el sonido"; clicked => { App.recognize(); root.searching = false; } }
+        Text { text: "¿Tienes la letra (por ejemplo de la descripción en Newgrounds)? Pégala aquí:"; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+        paste := TextEdit { height: 110px; }
+        Chip { text: "Usar este texto"; clicked => { App.paste-lyrics(paste.text); paste.text = ""; root.searching = false; } }
         for name[i] in App.versions: Chip {
             text: name;
             active: i == App.version-index;

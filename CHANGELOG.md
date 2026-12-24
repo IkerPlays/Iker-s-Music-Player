@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
+- Pegar la letra a mano: en «Buscar» hay un cuadro para pegar la letra (por ejemplo la de la descripción de Newgrounds, que bloquea a las apps con una comprobación anti-bots). Después se puede sincronizar y subir a LRCLIB.
 - Buscar letra a mano («Buscar»): ahora también salen los resultados de Newgrounds, todos los que se llamen igual, para que elijas el tuyo (antes se descartaban los que tenían el mismo título pero otro artista).
 - Letras de Newgrounds: si LRCLIB no tiene la canción, se mira la descripción de la canción en Newgrounds y, si lleva la letra, se usa (sin tiempos).
 - Sincronizar letra: en una letra sin tiempos, «Sincronizar letra» reproduce la canción desde el principio y tú pulsas «Marcar» al empezar cada línea; al acabar queda como letra sincronizada.
