@@ -8,6 +8,7 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 - Sigue sonando en segundo plano.
 - Carátulas: si la canción no trae la suya, se busca en Internet (iTunes) y se guarda; se puede desactivar en Ajustes.
 - Velocidad de reproducción (0.75×, 1.25×, 1.5× y 2×) con un toque en el reproductor.
+- Letras: LRCLIB, Newgrounds (descripción de la canción), NetEase y más. Si una letra no tiene tiempos puedes sincronizarla tú («Sincronizar letra») y subirla a LRCLIB.
 - Ecualizador, temporizador (15, 30, 60 min o al acabar la canción), favoritas, cola, playlists (crear, renombrar, borrar) y orden de las listas (original, título, artista, recientes, más escuchadas).
 - Playlists en M3U: en PC se exportan a `.m3u8` y se abren `.m3u`/`.m3u8` de otros reproductores. La búsqueda de la biblioteca no depende del orden de las palabras.
 - Descargas desde tu propio servidor (PC, Android y 3DS): busca en Spotify o pega un enlace. Ver «Servidor de descargas».

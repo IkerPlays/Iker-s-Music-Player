@@ -33,6 +33,7 @@ enum Msg {
     ImportUpdate(importer::Update),
     ImportDone(Result<importer::Imported, String>),
     Ds(ds::Event),
+    Published(Result<(), String>),
 }
 
 /// Importación de una playlist en marcha o a medio terminar.
@@ -41,6 +42,15 @@ struct Import {
     busy: bool,
     /// Lo descargado, a la espera de que el escaneo vea los archivos para crear la playlist.
     pending: Option<(importer::Imported, u8)>,
+}
+
+/// Origen de las letras que sincronizas tú: son las únicas que se pueden subir a LRCLIB.
+const OWN_SOURCE: &str = "Sincronizada por ti";
+
+/// Sincronización a mano en curso: cada pulsación de «Marcar» fija el tiempo de la siguiente línea.
+struct Recording {
+    lines: Vec<String>,
+    stamps: Vec<i64>,
 }
 
 /// Velocidades que va recorriendo el botón del reproductor.
@@ -79,6 +89,7 @@ struct App {
     last_save: Instant,
     /// Posición en `SPEEDS` (no se guarda: cada vez que se abre la app vuelve a 1×).
     speed_at: usize,
+    rec: Option<Recording>,
     /// Segundos oyendo la canción actual (para contar una escucha al cambiar de canción).
     listened: f64,
     listen_mark: Option<Instant>,
@@ -445,6 +456,10 @@ impl App {
         g.set_versions(strings([]));
         g.set_lyrics_source("".into());
         g.set_syncing(false);
+        self.rec = None;
+        g.set_recording(false);
+        g.set_can_record(false);
+        g.set_can_upload(false);
         let track = id.as_deref().and_then(|i| self.track(i)).cloned();
         g.set_has_track(track.is_some());
         let Some(t) = track else {
@@ -989,11 +1004,54 @@ impl App {
             ""
         };
         g.set_lyrics_source(format!("{}{note}", v.source).into());
+        g.set_can_record(v.synced.is_empty() && !v.instrumental && v.plain.lines().any(|l| !l.trim().is_empty()));
+        g.set_can_upload(v.source == OWN_SOURCE && !v.synced.is_empty());
         g.set_version_index(l.chosen as i32);
         g.set_versions(strings(l.versions.iter().map(|v| {
             let kind = if v.synced.is_empty() { "texto" } else { "sincronizada" };
             format!("{} – {} · {} · {kind}", v.artist, v.title, library::format_time(v.duration))
         })));
+    }
+
+    /// Pone en pantalla lo que toca marcar ahora.
+    fn show_recording(&mut self) {
+        let Some(w) = self.window.upgrade() else { return };
+        let g = w.global::<ui::App>();
+        let Some(r) = &self.rec else { return };
+        let done = r.stamps.len();
+        g.set_rec_prev(if done > 0 { r.lines[done - 1].as_str().into() } else { "".into() });
+        g.set_rec_next(r.lines.get(done).map(|s| s.as_str()).unwrap_or("").into());
+        g.set_rec_count(format!("{done} de {}", r.lines.len()).into());
+    }
+
+    /// Termina la sincronización a mano: la letra con tus tiempos pasa a ser la elegida.
+    fn finish_recording(&mut self) {
+        let Some(r) = self.rec.take() else { return };
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_recording(false);
+        }
+        let Some(t) = self.current.as_deref().and_then(|i| self.track(i)).cloned() else { return };
+        let synced: Vec<lrc::Line> = r.lines.iter().zip(&r.stamps).map(|(text, &ms)| lrc::Line { ms, text: text.clone() }).collect();
+        let l = self.lyrics.get_or_insert_with(Lyrics::default);
+        l.versions.push(lyrics::Version {
+            title: t.title.clone(),
+            artist: t.artist.clone(),
+            source: OWN_SOURCE.into(),
+            duration: t.duration,
+            length: matching::Length::Exact,
+            score: 1.0,
+            plain: r.lines.join("\n"),
+            synced,
+            instrumental: false,
+        });
+        l.chosen = l.versions.len() - 1;
+        l.offset_ms = 0;
+        l.anchors.clear();
+        l.auto_aligned = false;
+        l.keep_order();
+        self.save_lyrics();
+        self.show_lyrics();
+        self.toast("Letra sincronizada. Puedes subirla a LRCLIB");
     }
 
     fn save_lyrics(&mut self) {
@@ -1203,6 +1261,10 @@ impl App {
                     self.cover_from_lyrics(&id);
                 }
             }
+            Msg::Published(result) => match result {
+                Ok(()) => self.toast("Letra subida a LRCLIB. ¡Gracias!"),
+                Err(e) => self.toast(&e),
+            },
             Msg::Envelope(id, envelope) => {
                 if self.current.as_ref() != Some(&id) {
                     return;
@@ -1463,6 +1525,7 @@ impl Controller {
             last_volume_check: now,
             last_save: now,
             speed_at: 0,
+            rec: None,
             listened: 0.0,
             listen_mark: None,
             last_update_check: now,
@@ -1724,6 +1787,57 @@ impl Controller {
                 a.save_lyrics();
                 a.show_lyrics();
             }
+        });
+        on!(on_rec_start, |a| {
+            let Some(v) = a.lyrics.as_ref().and_then(|l| l.current()) else { return };
+            let lines: Vec<String> = v.plain.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+            if lines.is_empty() {
+                return;
+            }
+            a.rec = Some(Recording { lines, stamps: Vec::new() });
+            // Se empieza desde el principio de la canción.
+            a.platform.player().seek(0.0);
+            a.platform.player().play();
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_recording(true);
+            }
+            a.show_recording();
+        });
+        on!(on_rec_mark, |a| {
+            // Casi nadie pulsa en el instante exacto: se adelanta un poco la marca.
+            let now = ((a.platform.player().state().position * 1000.0) as i64 - 200).max(0);
+            let Some(r) = &mut a.rec else { return };
+            // Los tiempos solo pueden crecer.
+            let at = r.stamps.last().map_or(now, |&last| now.max(last + 10));
+            r.stamps.push(at);
+            if r.stamps.len() == r.lines.len() {
+                a.finish_recording();
+            } else {
+                a.show_recording();
+            }
+        });
+        on!(on_rec_undo, |a| {
+            if let Some(r) = &mut a.rec {
+                r.stamps.pop();
+                a.show_recording();
+            }
+        });
+        on!(on_rec_cancel, |a| {
+            a.rec = None;
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_recording(false);
+            }
+        });
+        on!(on_upload_lyrics, |a| {
+            let Some(t) = a.current.as_deref().and_then(|i| a.track(i)).cloned() else { return };
+            let Some(v) = a.lyrics.as_ref().and_then(|l| l.current()).filter(|v| v.source == OWN_SOURCE && !v.synced.is_empty()) else { return };
+            let (synced, plain) = (lyrics::publish::build_lrc(&v.synced), v.plain.clone());
+            a.toast("Subiendo la letra a LRCLIB…");
+            let tx = a.tx.clone();
+            std::thread::spawn(move || {
+                let song = lyrics::publish::Song { title: &t.title, artist: &t.artist, album: &t.album, duration: t.duration, plain: &plain, synced: &synced };
+                let _ = tx.send(Msg::Published(lyrics::publish::publish("https://lrclib.net", &song)));
+            });
         });
         on!(on_offset, |a, delta: i32| {
             if let Some(l) = &mut a.lyrics {

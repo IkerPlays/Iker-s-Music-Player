@@ -27,6 +27,15 @@ pub fn get_bytes(url: &str, limit: u64) -> Result<Vec<u8>, ureq::Error> {
     req.call()?.body_mut().with_config().limit(limit).read_to_vec()
 }
 
+/// GET que devuelve una página como texto, con un tope de tamaño.
+pub fn get_text(url: &str, query: &[(&str, &str)], limit: u64) -> Result<String, ureq::Error> {
+    let mut req = agent().get(url).config().timeout_global(Some(Duration::from_secs(12))).build();
+    for (k, v) in query {
+        req = req.query(k, v);
+    }
+    req.call()?.body_mut().with_config().limit(limit).read_to_string()
+}
+
 /// GET que devuelve JSON, con parámetros ya escapados.
 pub fn get_json<T: serde::de::DeserializeOwned>(
     url: &str,

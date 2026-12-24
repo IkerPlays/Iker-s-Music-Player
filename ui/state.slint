@@ -126,6 +126,18 @@ export global App {
     in property <int> version-index;
     in-out property <bool> syncing;
     callback lyric-tap(int);
+    // Sincronizar a mano una letra sin tiempos: se toca «Marcar» al empezar cada línea.
+    in property <bool> can-record;
+    in property <bool> can-upload;
+    in-out property <bool> recording;
+    in property <string> rec-prev;
+    in property <string> rec-next;
+    in property <string> rec-count;
+    callback rec-start();
+    callback rec-mark();
+    callback rec-undo();
+    callback rec-cancel();
+    callback upload-lyrics();
     callback offset(int);
     callback reset-sync();
     callback choose-version(int);

@@ -1,6 +1,8 @@
 //! Búsqueda, puntuación y caché de letras.
 
 pub mod fingerprint;
+pub mod publish;
+pub(crate) mod newgrounds;
 pub(crate) mod providers;
 
 use crate::core::matching::{self, Length, Query};
@@ -359,6 +361,16 @@ pub fn search(req: &Request) -> Outcome {
             all.extend(likely.clone());
             for batch in likely.chunks(3) {
                 s.lrclib(&all, duration, batch);
+            }
+        }
+    }
+
+    // Muchas canciones de Newgrounds (las de Geometry Dash, por ejemplo) llevan la letra en la descripción.
+    if !s.good() && s.found.iter().all(|v| v.synced.is_empty()) {
+        for q in queries.iter().take(2) {
+            s.feed(&queries, duration, providers::newgrounds(&q.title));
+            if !s.found.is_empty() {
+                break;
             }
         }
     }

@@ -1,4 +1,7 @@
-Devbuild 1.3.1-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.1-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+- Letras de Newgrounds: si LRCLIB no tiene la canción, se mira la descripción de la canción en Newgrounds y, si lleva la letra, se usa (sin tiempos).
+- Sincronizar letra: en una letra sin tiempos, «Sincronizar letra» reproduce la canción desde el principio y tú pulsas «Marcar» al empezar cada línea; al acabar queda como letra sincronizada.
+- Subir a LRCLIB: las letras que sincronizas tú se pueden subir a LRCLIB con «Subir a LRCLIB».
 - Temporizador de apagado «Al acabar la canción»: pausa justo al terminar la que suena (PC y Android).
 
 - PC: la tecla V cambia la velocidad de reproducción.

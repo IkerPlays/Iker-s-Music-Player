@@ -52,6 +52,14 @@ fn capturas() {
         app.set_lyrics_searching(false);
         app.set_plain("".into());
     }
+    if std::env::var("IKM_GRABAR").is_ok() {
+        app.set_lines(ModelRc::default());
+        app.set_can_record(true);
+        app.set_recording(true);
+        app.set_rec_prev("Primera línea de la letra".into());
+        app.set_rec_next("Segunda línea, bastante más larga que la anterior para ver si se parte bien en el móvil".into());
+        app.set_rec_count("1 de 24".into());
+    }
     app.set_ds_phase(2);
     app.set_ds_tunnel("https://un-nombre-muy-largo-de-prueba-aleatorio.trycloudflare.com".into());
     app.set_ds_spotdl("4.6.0".into());
