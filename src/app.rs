@@ -79,6 +79,9 @@ struct App {
     last_save: Instant,
     /// Posición en `SPEEDS` (no se guarda: cada vez que se abre la app vuelve a 1×).
     speed_at: usize,
+    /// Segundos oyendo la canción actual (para contar una escucha al cambiar de canción).
+    listened: f64,
+    listen_mark: Option<Instant>,
     last_update_check: Instant,
     toast_until: Option<Instant>,
     sleep_at: Option<Instant>,
@@ -215,6 +218,10 @@ impl App {
                     1 => self.shown.sort_by_cached_key(|&i| matching::normalize(&tracks[i].title)),
                     2 => self.shown.sort_by_cached_key(|&i| (matching::normalize(&tracks[i].artist), matching::normalize(&tracks[i].title))),
                     3 => self.shown.sort_by_key(|&i| std::cmp::Reverse(tracks[i].modified)),
+                    4 => {
+                        let plays = &self.session.plays;
+                        self.shown.sort_by_key(|&i| std::cmp::Reverse(plays.get(&tracks[i].key()).copied().unwrap_or(0)));
+                    }
                     _ => {}
                 }
             }
@@ -223,7 +230,7 @@ impl App {
         let title = ["Canciones", "Favoritas", "Álbumes", "Artistas", "USB", "Playlists", "Ajustes"][view.clamp(0, 6) as usize];
         g.set_heading(if self.group.is_empty() { title.into() } else { self.group.as_str().into() });
         g.set_group(self.group.as_str().into());
-        g.set_sort_label(["Original", "Por título", "Por artista", "Recientes"][self.settings.sort_mode.min(3) as usize].into());
+        g.set_sort_label(["Original", "Por título", "Por artista", "Recientes", "Más escuchadas"][self.settings.sort_mode.min(4) as usize].into());
         g.set_count(match view {
             6 => "".into(),
             5 if !groups.is_empty() => count(groups.len(), "playlist", "playlists").into(),
@@ -412,6 +419,16 @@ impl App {
         let list: Vec<Track> = indices.iter().map(|&i| self.tracks[i].clone()).collect();
         self.platform.player().set_queue(&list, start, 0.0, true);
         self.queue_dirty = true;
+    }
+
+    /// Cuenta una escucha de la canción que acaba de dejar de sonar: al menos 30 s o la mitad de su duración.
+    fn count_play(&mut self) {
+        let listened = std::mem::take(&mut self.listened);
+        let Some(t) = self.current.as_deref().and_then(|id| self.track(id)) else { return };
+        if listened >= 30.0 || (t.duration > 0.0 && listened >= t.duration * 0.5) {
+            let key = t.key();
+            *self.session.plays.entry(key).or_insert(0) += 1;
+        }
     }
 
     fn change_track(&mut self, id: Option<String>) {
@@ -1304,7 +1321,16 @@ impl App {
 
         let state = self.platform.player().state();
         let changed = state.id != self.current;
+        if state.playing {
+            if let Some(t0) = self.listen_mark {
+                self.listened += now.duration_since(t0).as_secs_f64().min(2.0);
+            }
+            self.listen_mark = Some(now);
+        } else {
+            self.listen_mark = None;
+        }
         if changed {
+            self.count_play();
             self.change_track(state.id.clone());
         }
         if changed || state.playing != self.was_playing || now.duration_since(self.ticks) > Duration::from_secs(5) {
@@ -1432,6 +1458,8 @@ impl Controller {
             last_volume_check: now,
             last_save: now,
             speed_at: 0,
+            listened: 0.0,
+            listen_mark: None,
             last_update_check: now,
             toast_until: None,
             sleep_at: None,
@@ -1595,7 +1623,7 @@ impl Controller {
             }
         });
         on!(on_cycle_sort, |a| {
-            a.settings.sort_mode = (a.settings.sort_mode + 1) % 4;
+            a.settings.sort_mode = (a.settings.sort_mode + 1) % 5;
             a.refresh_list();
             a.save_settings();
         });

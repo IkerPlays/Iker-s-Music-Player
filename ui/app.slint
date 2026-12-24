@@ -162,6 +162,7 @@ export component AppWindow inherits Window {
             }
             if (e.text == "s") { App.toggle-shuffle(); return accept; }
             if (e.text == "r") { App.cycle-repeat(); return accept; }
+            if (e.text == "v") { App.cycle-speed(); return accept; }
             if (e.text == "f") { App.favorite(""); return accept; }
             if (e.text == "l" && App.has-track) { App.open = !App.open; App.tab = 1; return accept; }
             reject

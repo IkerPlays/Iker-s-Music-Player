@@ -23,7 +23,7 @@ pub struct Settings {
     pub devbuilds: bool,
     pub skipped_version: String,
     pub accent_from_cover: bool,
-    /// 0 = como viene, 1 = título, 2 = artista, 3 = recientes.
+    /// 0 = como viene, 1 = título, 2 = artista, 3 = recientes, 4 = más escuchadas.
     pub sort_mode: u8,
     /// Archivo cookies.txt opcional para importar de YouTube cuando pide iniciar sesión.
     pub import_cookies: String,
@@ -67,7 +67,7 @@ impl Settings {
     /// Un archivo editado a mano o dañado no debe dejar valores imposibles.
     pub fn sanitized(mut self) -> Self {
         let d = Settings::default();
-        self.sort_mode = self.sort_mode.min(3);
+        self.sort_mode = self.sort_mode.min(4);
         self.import_cookies = self.import_cookies.trim().trim_matches('"').to_string();
         for f in [&mut self.ds_netlify_url, &mut self.ds_api_key, &mut self.ds_bridge_secret, &mut self.ds_register_key] {
             *f = f.trim().trim_matches('"').to_string();
@@ -96,6 +96,8 @@ pub struct Session {
     pub position: f64,
     pub favorites: Vec<String>,
     pub playlists: Vec<Playlist>,
+    /// Veces que se ha escuchado cada canción (por su clave); sirve para ordenar por «Más escuchadas».
+    pub plays: std::collections::HashMap<String, u32>,
 }
 
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
@@ -204,5 +206,24 @@ mod tests {
         assert_eq!(s.volume, 1.0);
         assert_eq!(s.eq, [12.0, -12.0, 0.0, 3.0, 0.0]);
         assert_eq!(Settings { volume: f32::NAN, ..Default::default() }.sanitized().volume, 0.85);
+    }
+
+    #[test]
+    fn una_sesion_antigua_sin_escuchas_se_sigue_leyendo() {
+        let s: Session = serde_json::from_str(r#"{"position": 3.5, "favorites": ["a"]}"#).unwrap();
+        assert!(s.plays.is_empty());
+        assert_eq!(s.favorites, vec!["a".to_string()]);
+        let mut s = s;
+        s.plays.insert("clave".into(), 3);
+        let back: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.plays["clave"], 3);
+    }
+
+    #[test]
+    fn el_orden_mas_escuchadas_es_valido_y_uno_imposible_se_corrige() {
+        let ok = Settings { sort_mode: 4, ..Settings::default() }.sanitized();
+        assert_eq!(ok.sort_mode, 4);
+        let mal = Settings { sort_mode: 99, ..Settings::default() }.sanitized();
+        assert_eq!(mal.sort_mode, 4);
     }
 }

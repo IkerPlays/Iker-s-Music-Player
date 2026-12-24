@@ -1,5 +1,7 @@
-Devbuild 1.3.1-dev.2 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.1-dev.3 (prueba, no se instala sola salvo que actives las devbuilds).
 
+- PC: la tecla V cambia la velocidad de reproducción.
+- Nuevo orden «Más escuchadas» (el botón de orden de las listas): cuenta una escucha cuando oyes al menos 30 segundos o la mitad de la canción.
 - Velocidad de reproducción: toca el «1×» del reproductor para pasar a 1.25×, 1.5×, 2× y 0.75×. En PC cambia también el tono (como un disco); en Android se mantiene el tono. Vuelve a 1× al abrir la app.
 - Dependencias actualizadas a sus últimas versiones de parche (tokio, smallvec, rustix, thiserror, etc.); sin vulnerabilidades conocidas.
 - Servidor de descargas (Netlify): el estado encendido/apagado se lee con consistencia fuerte, para que al pulsar STOP se vea apagado al instante y no hasta 60 s después.
