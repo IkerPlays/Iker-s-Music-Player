@@ -146,8 +146,9 @@ impl Platform {
         self.player.restore(position);
     }
 
-    pub fn set_sleep(&mut self, _minutes: i32) -> bool {
-        false // En PC lo cuenta la propia app.
+    pub fn set_sleep(&mut self, minutes: i32) -> bool {
+        self.player.stop_after_track(minutes < 0);
+        false // En PC los minutos los cuenta la propia app.
     }
 
     pub fn save_into(&self, session: &mut Session) {

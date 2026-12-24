@@ -1332,6 +1332,11 @@ impl App {
         if changed {
             self.count_play();
             self.change_track(state.id.clone());
+            // «Al acabar»: ya paró en la siguiente canción, así que el temporizador se apaga.
+            if !state.playing && g.get_sleep() == -1 {
+                self.platform.set_sleep(0);
+                g.set_sleep(0);
+            }
         }
         if changed || state.playing != self.was_playing || now.duration_since(self.ticks) > Duration::from_secs(5) {
             self.was_playing = state.playing;

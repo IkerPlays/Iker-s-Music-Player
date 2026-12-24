@@ -249,6 +249,7 @@ pub struct DesktopPlayer {
     shared: Arc<Shared>,
     volume: f32,
     speed: f32,
+    stop_after: bool,
     /// (posición en la canción, posición que decía rodio) en el último cambio de velocidad, salto o carga.
     anchor: (f64, f64),
     duration: f64,
@@ -271,6 +272,7 @@ impl DesktopPlayer {
             shared: Arc::new(shared),
             volume: 1.0,
             speed: 1.0,
+            stop_after: false,
             anchor: (0.0, 0.0),
             duration: 0.0,
             failures: 0,
@@ -345,6 +347,11 @@ impl DesktopPlayer {
         }
     }
 
+    /// Pausa al acabar la canción actual (temporizador «Al acabar»).
+    pub fn stop_after_track(&mut self, on: bool) {
+        self.stop_after = on;
+    }
+
     /// Posición dentro de la canción. rodio cuenta tiempo de salida, que a otra velocidad no es el de la canción.
     fn src_pos(&self) -> f64 {
         let Some(d) = &self.deck else { return 0.0 };
@@ -402,8 +409,9 @@ impl DesktopPlayer {
             return;
         }
         if self.deck.as_ref().is_some_and(|d| d.empty()) {
+            let play = !std::mem::take(&mut self.stop_after);
             if self.queue.next(true).is_some() {
-                self.load_or_skip(0.0, true);
+                self.load_or_skip(0.0, play);
             } else {
                 self.load(0.0, false);
             }

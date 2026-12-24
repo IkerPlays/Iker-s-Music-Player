@@ -1,4 +1,5 @@
-Devbuild 1.3.1-dev.3 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.1-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+- Temporizador de apagado «Al acabar la canción»: pausa justo al terminar la que suena (PC y Android).
 
 - PC: la tecla V cambia la velocidad de reproducción.
 - Nuevo orden «Más escuchadas» (el botón de orden de las listas): cuenta una escucha cuando oyes al menos 30 segundos o la mitad de la canción.

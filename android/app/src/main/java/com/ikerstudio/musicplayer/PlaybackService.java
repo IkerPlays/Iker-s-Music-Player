@@ -151,7 +151,8 @@ public class PlaybackService extends MediaSessionService {
     /** ms > 0: pausa dentro de ese tiempo; -1: al terminar la canción; 0: cancelar. */
     private void setSleep(long ms) {
         handler.removeCallbacks(sleep);
-        player.setPauseAtEndOfMediaItems(ms == -1);
+        // Negativo = «al acabar la canción».
+        player.setPauseAtEndOfMediaItems(ms < 0);
         if (ms > 0) handler.postDelayed(sleep, ms);
     }
 

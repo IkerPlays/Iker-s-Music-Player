@@ -187,6 +187,10 @@ export component SettingsView inherits ScrollView {
                 Chip { text: "30 min"; active: App.sleep == 30; clicked => { App.set-sleep(30); } }
                 Chip { text: "60 min"; active: App.sleep == 60; clicked => { App.set-sleep(60); } }
             }
+            HorizontalLayout {
+                alignment: start;
+                Chip { text: "Al acabar la canción"; active: App.sleep == -1; clicked => { App.set-sleep(-1); } }
+            }
         }
 
         Card {
