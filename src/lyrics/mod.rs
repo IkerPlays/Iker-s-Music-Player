@@ -217,6 +217,25 @@ impl Search {
         });
     }
 
+    /// Añade una candidata tal cual, sin exigir que el título y el artista coincidan.
+    fn push_listed(&mut self, c: Candidate, duration: f64) {
+        let plain = c.plain.unwrap_or_default();
+        if plain.trim().is_empty() || self.found.iter().any(|v| v.synced.is_empty() && v.plain == plain) {
+            return;
+        }
+        self.found.push(Version {
+            title: c.title,
+            artist: c.artist,
+            source: c.source.to_string(),
+            duration: c.duration,
+            length: matching::classify(duration, c.duration),
+            score: 0.5,
+            synced: Vec::new(),
+            plain,
+            instrumental: false,
+        });
+    }
+
     /// ¿Ya hay una letra sincronizada de la que fiarse?
     fn good(&self) -> bool {
         self.found.iter().any(|v| !v.synced.is_empty() && v.score >= 0.84)
@@ -361,6 +380,22 @@ pub fn search(req: &Request) -> Outcome {
             all.extend(likely.clone());
             for batch in likely.chunks(3) {
                 s.lrclib(&all, duration, batch);
+            }
+        }
+    }
+
+    // A mano se enseñan todas las canciones de Newgrounds con ese nombre (hay muchas que se llaman
+    // igual), aunque el artista no coincida: la persona elige cuál es.
+    if let Some(text) = &req.manual {
+        let mut terms = vec![text.trim().to_string()];
+        terms.extend(queries.iter().take(2).map(|q| q.title.clone()));
+        terms.dedup();
+        for term in terms.iter().filter(|t| !t.is_empty()) {
+            if let Ok(list) = providers::newgrounds_n(term, 8) {
+                s.answered = true;
+                for c in list {
+                    s.push_listed(c, duration);
+                }
             }
         }
     }
@@ -512,6 +547,23 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dos_canciones_con_el_mismo_titulo_salen_las_dos_en_la_busqueda_a_mano() {
+        let c = |artist: &str, plain: &str| Candidate {
+            title: "Fire".into(),
+            artist: artist.into(),
+            plain: Some(plain.into()),
+            source: "Newgrounds",
+            ..Default::default()
+        };
+        let mut s = Search::default();
+        s.push_listed(c("Ana", "uno\ndos"), 200.0);
+        s.push_listed(c("Beto", "tres\ncuatro"), 200.0);
+        s.push_listed(c("Beto", "tres\ncuatro"), 200.0);
+        s.push_listed(c("Sin letra", "  "), 200.0);
+        assert_eq!(s.found.iter().map(|v| v.artist.as_str()).collect::<Vec<_>>(), ["Ana", "Beto"]);
+    }
 
     fn lyrics() -> Lyrics {
         let synced = (0..6).map(|i| lrc::Line { ms: 10_000 * i, text: format!("l{i}") }).collect();

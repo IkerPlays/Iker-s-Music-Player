@@ -1,4 +1,5 @@
-Versión 1.3.1: velocidad de reproducción, orden «Más escuchadas», temporizador «Al acabar la canción», letras de Newgrounds y sincronizar letras tú mismo (con subida a LRCLIB).
+Devbuild 1.3.2-dev.1 (prueba, no se instala sola salvo que actives las devbuilds).
+- Buscar letra a mano («Buscar»): ahora también salen los resultados de Newgrounds, todos los que se llamen igual, para que elijas el tuyo (antes se descartaban los que tenían el mismo título pero otro artista).
 - Letras de Newgrounds: si LRCLIB no tiene la canción, se mira la descripción de la canción en Newgrounds y, si lleva la letra, se usa (sin tiempos).
 - Sincronizar letra: en una letra sin tiempos, «Sincronizar letra» reproduce la canción desde el principio y tú pulsas «Marcar» al empezar cada línea; al acabar queda como letra sincronizada.
 - Subir a LRCLIB: las letras que sincronizas tú se pueden subir a LRCLIB con «Subir a LRCLIB».

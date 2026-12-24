@@ -92,12 +92,17 @@ pub fn lrclib_free(text: &str) -> Result<Vec<Candidate>, ureq::Error> {
 
 /// Canciones de Newgrounds cuyo título se parece a `title` y traen la letra en la descripción.
 pub fn newgrounds(title: &str) -> Result<Vec<Candidate>, ureq::Error> {
+    newgrounds_n(title, 4)
+}
+
+/// Igual, pero mirando hasta `max` canciones (la búsqueda a mano enseña todas las que se llaman igual).
+pub fn newgrounds_n(title: &str, max: usize) -> Result<Vec<Candidate>, ureq::Error> {
     use super::newgrounds as ng;
     let url = format!("{}/search/conduct/audio", ng::SITE);
     let results = crate::http::get_text(&url, &[("terms", title)], 2 * 1024 * 1024)?;
     let pages: Vec<String> = ng::song_ids(&results)
         .into_iter()
-        .take(4)
+        .take(max)
         .filter_map(|id| crate::http::get_text(&format!("{}/audio/listen/{id}", ng::SITE), &[], 2 * 1024 * 1024).ok())
         .collect();
     Ok(pages.iter().filter_map(|p| ng::candidate(p)).collect())

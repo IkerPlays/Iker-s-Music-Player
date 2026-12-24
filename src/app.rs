@@ -1009,7 +1009,11 @@ impl App {
         g.set_version_index(l.chosen as i32);
         g.set_versions(strings(l.versions.iter().map(|v| {
             let kind = if v.synced.is_empty() { "texto" } else { "sincronizada" };
-            format!("{} – {} · {} · {kind}", v.artist, v.title, library::format_time(v.duration))
+            if v.duration > 0.0 {
+                format!("{} – {} · {} · {kind}", v.artist, v.title, library::format_time(v.duration))
+            } else {
+                format!("{} – {} · {} · {kind}", v.artist, v.title, v.source)
+            }
         })));
     }
 
