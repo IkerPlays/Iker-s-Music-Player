@@ -401,7 +401,7 @@ pub fn search(req: &Request) -> Outcome {
     }
 
     // Muchas canciones de Newgrounds (las de Geometry Dash, por ejemplo) llevan la letra en la descripción.
-    if !s.good() && s.found.iter().all(|v| v.synced.is_empty()) {
+    if !s.good() && s.found.iter().all(|v| v.synced.is_empty()) && !providers::newgrounds_blocked() {
         for q in queries.iter().take(2) {
             s.feed(&queries, duration, providers::newgrounds(&q.title));
             if !s.found.is_empty() {

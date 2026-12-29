@@ -97,6 +97,24 @@ pub fn newgrounds(title: &str) -> Result<Vec<Candidate>, ureq::Error> {
 
 /// Igual, pero mirando hasta `max` canciones (la búsqueda a mano enseña todas las que se llaman igual).
 pub fn newgrounds_n(title: &str, max: usize) -> Result<Vec<Candidate>, ureq::Error> {
+    let result = newgrounds_fetch(title, max);
+    match &result {
+        Err(ureq::Error::StatusCode(403 | 429 | 503)) => NG_BLOCKED.store(true, std::sync::atomic::Ordering::Relaxed),
+        Ok(_) => NG_BLOCKED.store(false, std::sync::atomic::Ordering::Relaxed),
+        _ => {}
+    }
+    result
+}
+
+/// Newgrounds tiene una comprobación anti-bots que rechaza a las apps. Una vez que lo ha hecho, la búsqueda
+/// automática deja de insistir (la manual sí lo intenta) para no perder tiempo en cada canción.
+static NG_BLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn newgrounds_blocked() -> bool {
+    NG_BLOCKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn newgrounds_fetch(title: &str, max: usize) -> Result<Vec<Candidate>, ureq::Error> {
     use super::newgrounds as ng;
     let url = format!("{}/search/conduct/audio", ng::SITE);
     let results = crate::http::get_text(&url, &[("terms", title)], 2 * 1024 * 1024)?;

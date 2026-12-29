@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.11 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.12 (prueba, no se instala sola salvo que actives las devbuilds).
+- Letras: si Newgrounds rechaza a la app (tiene una comprobación anti-bots), la búsqueda automática deja de insistir con él; la búsqueda a mano sí lo vuelve a intentar.
 - Temporizador de apagado (PC): Ajustes muestra cuánto falta («Se pausará en 12 min»).
 - PC: al sincronizar una letra a mano, Espacio o Intro marcan la línea y Retroceso deshace.
 - Sincronizar letra: «Deshacer» vuelve la canción un poco antes de la línea anterior para poder marcar la línea otra vez sin perder el hilo.
