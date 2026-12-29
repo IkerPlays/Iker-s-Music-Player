@@ -133,12 +133,38 @@ pub fn sort(tracks: &mut [Track]) {
     tracks.sort_by_cached_key(|t| crate::core::matching::normalize(&t.title));
 }
 
+/// Duración total en lenguaje corriente: «7 h 32 min», «42 min» o «menos de 1 min».
+pub fn total_time(secs: f64) -> String {
+    let m = (secs.max(0.0) / 60.0).round() as u64;
+    match (m / 60, m % 60) {
+        (0, 0) => "menos de 1 min".into(),
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
 pub fn format_time(secs: f64) -> String {
     let s = secs.max(0.0) as u64;
     if s >= 3600 {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     } else {
         format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+#[cfg(test)]
+mod total_time_tests {
+    use super::total_time;
+
+    #[test]
+    fn la_duracion_total_se_lee_en_horas_y_minutos() {
+        assert_eq!(total_time(0.0), "menos de 1 min");
+        assert_eq!(total_time(29.0), "menos de 1 min");
+        assert_eq!(total_time(42.0 * 60.0), "42 min");
+        assert_eq!(total_time(3600.0), "1 h");
+        assert_eq!(total_time(7.0 * 3600.0 + 32.0 * 60.0), "7 h 32 min");
+        assert_eq!(total_time(-5.0), "menos de 1 min");
     }
 }
 

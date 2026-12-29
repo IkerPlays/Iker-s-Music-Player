@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.7 (prueba, no se instala sola salvo que actives las devbuilds).
+- Las listas de canciones ahora muestran también cuánto dura todo («124 canciones · 7 h 32 min»).
 - Temporizador de apagado (PC): el volumen baja poco a poco los últimos 15 segundos antes de pausar, y se devuelve al volumen elegido.
 - Cola: botón «Vaciar» que deja solo la canción que suena.
 - «Buscar» letra: el cuadro de pegar la letra es más bajo y la letra de debajo ya no se sale por encima del reproductor en pantallas pequeñas.

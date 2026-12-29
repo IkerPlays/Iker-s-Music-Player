@@ -267,7 +267,11 @@ impl App {
             6 => "".into(),
             5 if !groups.is_empty() => count(groups.len(), "playlist", "playlists").into(),
             _ if !groups.is_empty() => format!("{} en total", groups.len()).into(),
-            _ => count(self.shown.len(), "canción", "canciones").into(),
+            _ if self.shown.is_empty() => count(0, "canción", "canciones").into(),
+            _ => {
+                let secs: f64 = self.shown.iter().map(|&i| self.tracks[i].duration).sum();
+                format!("{} · {}", count(self.shown.len(), "canción", "canciones"), library::total_time(secs)).into()
+            }
         });
         g.set_groups(ModelRc::new(VecModel::from(groups)));
         g.set_tracks(rows(self.shown.iter().map(|&i| self.row(&self.tracks[i])).collect()));
