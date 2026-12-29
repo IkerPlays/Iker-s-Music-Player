@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.13 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.14 (prueba, no se instala sola salvo que actives las devbuilds).
+- Pegar la letra: si lo que pegas ya lleva tiempos (formato LRC, [mm:ss.xx]), se guarda directamente como letra sincronizada.
 - Dependencias actualizadas a sus últimas versiones compatibles (35 paquetes); sin vulnerabilidades conocidas.
 - Letras: si Newgrounds rechaza a la app (tiene una comprobación anti-bots), la búsqueda automática deja de insistir con él; la búsqueda a mano sí lo vuelve a intentar.
 - Temporizador de apagado (PC): Ajustes muestra cuánto falta («Se pausará en 12 min»).

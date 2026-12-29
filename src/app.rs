@@ -1863,7 +1863,14 @@ impl Controller {
             }
         });
         on!(on_paste_lyrics, |a, text: SharedString| {
-            let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+            // Si lo pegado ya trae tiempos ([mm:ss.xx]), se usa como letra sincronizada.
+            let timed = lrc::parse(&text);
+            let timed = if timed.len() >= 4 { timed } else { Vec::new() };
+            let lines: Vec<&str> = if timed.is_empty() {
+                text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
+            } else {
+                timed.iter().map(|l| l.text.as_str()).collect()
+            };
             if lines.len() < 2 {
                 a.toast("Pega la letra entera (varias líneas)");
                 return;
@@ -1877,8 +1884,8 @@ impl Controller {
                 duration: t.duration,
                 length: matching::Length::Exact,
                 score: 1.0,
-                synced: Vec::new(),
                 plain: lines.join("\n"),
+                synced: timed.clone(),
                 instrumental: false,
             });
             l.chosen = l.versions.len() - 1;
@@ -1888,7 +1895,7 @@ impl Controller {
             l.keep_order();
             a.save_lyrics();
             a.show_lyrics();
-            a.toast("Letra guardada. Pulsa «Sincronizar letra» para ponerle tiempos");
+            a.toast(if timed.is_empty() { "Letra guardada. Pulsa «Sincronizar letra» para ponerle tiempos" } else { "Letra sincronizada guardada" });
         });
         on!(on_rec_start, |a| {
             let Some(v) = a.lyrics.as_ref().and_then(|l| l.current()) else { return };
