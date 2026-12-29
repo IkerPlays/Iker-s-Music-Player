@@ -53,6 +53,17 @@ struct Recording {
     stamps: Vec<i64>,
 }
 
+impl Recording {
+    /// Fija el tiempo de la siguiente línea. Casi nadie pulsa en el instante exacto, así que se
+    /// adelanta un poco, y los tiempos nunca pueden retroceder. Devuelve `true` al marcar la última.
+    fn mark(&mut self, position_ms: i64) -> bool {
+        let now = (position_ms - 200).max(0);
+        let at = self.stamps.last().map_or(now, |&last| now.max(last + 10));
+        self.stamps.push(at);
+        self.stamps.len() >= self.lines.len()
+    }
+}
+
 /// Velocidades que va recorriendo el botón del reproductor.
 const SPEEDS: [(f32, &str); 5] = [(1.0, "1×"), (1.25, "1.25×"), (1.5, "1.5×"), (2.0, "2×"), (0.75, "0.75×")];
 
@@ -1775,6 +1786,15 @@ impl Controller {
             a.platform.player().remove_at(i as usize);
             a.queue_dirty = true;
         });
+        on!(on_queue_clear, |a| {
+            // Se queda solo la canción que suena; de atrás hacia delante para que los números no se muevan.
+            let (items, pos) = a.platform.player().queue();
+            for i in (0..items.len()).rev().filter(|&i| i != pos) {
+                a.platform.player().remove_at(i);
+            }
+            a.queue_dirty = true;
+            a.toast("Cola vaciada");
+        });
         on!(on_lyric_tap, |a, i: i32| {
             let Some(&(original, ref line)) = a.timeline.get(i as usize) else { return };
             let at = line.ms;
@@ -1836,13 +1856,9 @@ impl Controller {
             a.show_recording();
         });
         on!(on_rec_mark, |a| {
-            // Casi nadie pulsa en el instante exacto: se adelanta un poco la marca.
-            let now = ((a.platform.player().state().position * 1000.0) as i64 - 200).max(0);
+            let position = (a.platform.player().state().position * 1000.0) as i64;
             let Some(r) = &mut a.rec else { return };
-            // Los tiempos solo pueden crecer.
-            let at = r.stamps.last().map_or(now, |&last| now.max(last + 10));
-            r.stamps.push(at);
-            if r.stamps.len() == r.lines.len() {
+            if r.mark(position) {
                 a.finish_recording();
             } else {
                 a.show_recording();
@@ -2129,4 +2145,18 @@ fn store_downloads(imp: importer::Imported) -> Result<importer::Imported, String
         return Err(format!("No se pudo guardar en la música del teléfono. {last_error}").trim().to_string());
     }
     Ok(importer::Imported { name: imp.name, total: imp.total, files: saved })
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::Recording;
+
+    #[test]
+    fn los_tiempos_marcados_solo_crecen_y_la_ultima_termina() {
+        let mut r = Recording { lines: vec!["a".into(), "b".into(), "c".into()], stamps: vec![] };
+        assert!(!r.mark(100)); // se adelanta, y no baja de 0
+        assert!(!r.mark(1_000));
+        assert!(r.mark(1_000));
+        assert_eq!(r.stamps, vec![0, 800, 810]);
+    }
 }

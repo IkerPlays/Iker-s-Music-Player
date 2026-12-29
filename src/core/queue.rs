@@ -177,6 +177,17 @@ mod tests {
     }
 
     #[test]
+    fn vaciar_la_cola_de_atras_hacia_delante_deja_solo_la_que_suena() {
+        let mut a = q(6);
+        a.set((0..6).map(|i| i.to_string()).collect(), 3);
+        for i in (0..6).rev().filter(|&i| i != 3) {
+            a.remove(i);
+        }
+        assert_eq!(a.items(), ["3"]);
+        assert_eq!(a.pos(), 0);
+    }
+
+    #[test]
     fn stops_at_end_without_repeat_but_manual_next_wraps() {
         let mut a = q(2);
         assert_eq!(a.next(true), Some("1"));

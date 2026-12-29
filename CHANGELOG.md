@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.4 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+- Cola: botón «Vaciar» que deja solo la canción que suena.
 - «Buscar» letra: el cuadro de pegar la letra es más bajo y la letra de debajo ya no se sale por encima del reproductor en pantallas pequeñas.
 - Letras en descripciones: si la descripción tiene un título «Lyrics», se acepta la letra aunque sean pocas líneas (probado con la descripción real de «Violet Blue»).
 - Pegar la letra a mano: en «Buscar» hay un cuadro para pegar la letra (por ejemplo la de la descripción de Newgrounds, que bloquea a las apps con una comprobación anti-bots). Después se puede sincronizar y subir a LRCLIB.

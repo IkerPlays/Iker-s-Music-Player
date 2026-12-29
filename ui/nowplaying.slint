@@ -122,6 +122,7 @@ component Panel inherits Rectangle {
             padding-right: 16px;
             padding-bottom: 4px;
             if App.queue.length > 0: Chip { text: "Guardar como playlist"; clicked => { App.save-queue(); } }
+            if App.queue.length > 1: Chip { text: "Vaciar"; clicked => { App.queue-clear(); } }
         }
         ListView {
             vertical-stretch: 1;
