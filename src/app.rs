@@ -1900,10 +1900,12 @@ impl Controller {
             }
         });
         on!(on_rec_undo, |a| {
-            if let Some(r) = &mut a.rec {
-                r.stamps.pop();
-                a.show_recording();
-            }
+            let Some(r) = &mut a.rec else { return };
+            r.stamps.pop();
+            // Se vuelve un poco antes de la línea anterior para poder marcarla otra vez.
+            let back = r.stamps.last().map_or(0, |&ms| (ms - 1500).max(0));
+            a.platform.player().seek(back as f64 / 1000.0);
+            a.show_recording();
         });
         on!(on_rec_cancel, |a| {
             a.rec = None;
