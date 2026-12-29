@@ -52,6 +52,16 @@ fn sleep_fade_gain(left: Duration) -> f32 {
     (left.as_secs_f32() / SLEEP_FADE.as_secs_f32()).clamp(0.0, 1.0)
 }
 
+/// «Se pausará en 12 min» (se redondea hacia arriba, y al final se cuenta en segundos).
+fn sleep_left_text(left: Duration) -> String {
+    let s = left.as_secs();
+    if s < 60 {
+        format!("Se pausará en {} s", s.max(1))
+    } else {
+        format!("Se pausará en {} min", s.div_ceil(60))
+    }
+}
+
 /// Origen de las letras que sincronizas tú: son las únicas que se pueden subir a LRCLIB.
 const OWN_SOURCE: &str = "Sincronizada por ti";
 
@@ -1446,6 +1456,10 @@ impl App {
             self.platform.publish(track.as_ref(), &state);
         }
 
+        let left_text = self.sleep_at.filter(|&t| now < t).map(|t| sleep_left_text(t.duration_since(now))).unwrap_or_default();
+        if left_text != g.get_sleep_left().as_str() {
+            g.set_sleep_left(left_text.into());
+        }
         // En PC el volumen baja poco a poco en los últimos segundos antes de pausar.
         if let Some(t) = self.sleep_at.filter(|&t| now < t) {
             let left = t.duration_since(now);
@@ -1458,6 +1472,7 @@ impl App {
         if self.sleep_at.is_some_and(|t| now >= t) {
             self.sleep_at = None;
             g.set_sleep(0);
+            g.set_sleep_left("".into());
             self.platform.player().pause();
             self.restore_volume();
         }
@@ -2218,5 +2233,14 @@ mod sleep_fade_tests {
         assert_eq!(sleep_fade_gain(SLEEP_FADE), 1.0);
         assert!((sleep_fade_gain(SLEEP_FADE / 2) - 0.5).abs() < 1e-6);
         assert_eq!(sleep_fade_gain(Duration::ZERO), 0.0);
+    }
+
+    #[test]
+    fn el_tiempo_que_queda_se_lee_en_segundos_o_minutos() {
+        assert_eq!(sleep_left_text(Duration::from_millis(300)), "Se pausará en 1 s");
+        assert_eq!(sleep_left_text(Duration::from_secs(45)), "Se pausará en 45 s");
+        assert_eq!(sleep_left_text(Duration::from_secs(60)), "Se pausará en 1 min");
+        assert_eq!(sleep_left_text(Duration::from_secs(61)), "Se pausará en 2 min");
+        assert_eq!(sleep_left_text(Duration::from_secs(30 * 60)), "Se pausará en 30 min");
     }
 }

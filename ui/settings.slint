@@ -191,6 +191,7 @@ export component SettingsView inherits ScrollView {
                 alignment: start;
                 Chip { text: "Al acabar la canción"; active: App.sleep == -1; clicked => { App.set-sleep(-1); } }
             }
+            if App.sleep-left != "": Text { text: App.sleep-left; color: Theme.dim; font-size: 12px; }
         }
 
         Card {
