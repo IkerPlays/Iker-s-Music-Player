@@ -150,6 +150,11 @@ export component AppWindow inherits Window {
                 if (e.text == Key.RightArrow) { App.next(); return accept; }
                 return reject;
             }
+            // Sincronizando una letra a mano: Espacio o Intro marcan la línea y Retroceso deshace.
+            if (App.recording) {
+                if (e.text == " " || e.text == Key.Return) { App.rec-mark(); return accept; }
+                if (e.text == Key.Backspace) { App.rec-undo(); return accept; }
+            }
             if (e.text == " ") { App.toggle(); return accept; }
             if (e.text == Key.LeftArrow) { App.nudge(-5); return accept; }
             if (e.text == Key.RightArrow) { App.nudge(5); return accept; }

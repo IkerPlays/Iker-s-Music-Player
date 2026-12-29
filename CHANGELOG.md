@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.9 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.10 (prueba, no se instala sola salvo que actives las devbuilds).
+- PC: al sincronizar una letra a mano, Espacio o Intro marcan la línea y Retroceso deshace.
 - Sincronizar letra: «Deshacer» vuelve la canción un poco antes de la línea anterior para poder marcar la línea otra vez sin perder el hilo.
 - PC: «Guardar .lrc» en la pestaña de letra guarda la letra sincronizada junto a la canción (sin pisar un .lrc que ya exista); otros reproductores la leen y esta app la usa primero.
 - Más pruebas del lector de letras de Newgrounds (miles de páginas aleatorias, sin fallos).

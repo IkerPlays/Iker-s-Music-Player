@@ -28,6 +28,7 @@ Reproductor de música nativo, escrito en Rust, para Windows, Linux, Android y N
 | F | Favorita |
 | V | Cambiar la velocidad de reproducción |
 | L | Abrir la letra |
+| Espacio / Intro / Retroceso | Al sincronizar una letra a mano: marcar la línea / deshacer |
 | Ctrl + F | Buscar |
 | Esc | Cerrar el panel |
 
