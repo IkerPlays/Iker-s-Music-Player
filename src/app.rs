@@ -44,6 +44,14 @@ struct Import {
     pending: Option<(importer::Imported, u8)>,
 }
 
+/// Cuánto antes de apagarse empieza a bajar el volumen el temporizador (PC).
+const SLEEP_FADE: Duration = Duration::from_secs(15);
+
+/// Fracción del volumen que queda cuando faltan `left` para apagar.
+fn sleep_fade_gain(left: Duration) -> f32 {
+    (left.as_secs_f32() / SLEEP_FADE.as_secs_f32()).clamp(0.0, 1.0)
+}
+
 /// Origen de las letras que sincronizas tú: son las únicas que se pueden subir a LRCLIB.
 const OWN_SOURCE: &str = "Sincronizada por ti";
 
@@ -107,6 +115,8 @@ struct App {
     last_update_check: Instant,
     toast_until: Option<Instant>,
     sleep_at: Option<Instant>,
+    /// El volumen está bajando por el temporizador (hay que devolverlo después).
+    sleep_fading: bool,
     update: Option<Update>,
     update_file: Option<PathBuf>,
     busy_updating: bool,
@@ -1028,6 +1038,14 @@ impl App {
         })));
     }
 
+    /// Devuelve el volumen elegido si el temporizador lo había bajado.
+    fn restore_volume(&mut self) {
+        if std::mem::take(&mut self.sleep_fading) {
+            let v = self.settings.volume;
+            self.platform.player().set_volume(v);
+        }
+    }
+
     /// Pone en pantalla lo que toca marcar ahora.
     fn show_recording(&mut self) {
         let Some(w) = self.window.upgrade() else { return };
@@ -1422,10 +1440,20 @@ impl App {
             self.platform.publish(track.as_ref(), &state);
         }
 
+        // En PC el volumen baja poco a poco en los últimos segundos antes de pausar.
+        if let Some(t) = self.sleep_at.filter(|&t| now < t) {
+            let left = t.duration_since(now);
+            if left < SLEEP_FADE {
+                self.sleep_fading = true;
+                let volume = self.settings.volume * sleep_fade_gain(left);
+                self.platform.player().set_volume(volume);
+            }
+        }
         if self.sleep_at.is_some_and(|t| now >= t) {
             self.sleep_at = None;
             g.set_sleep(0);
             self.platform.player().pause();
+            self.restore_volume();
         }
         if self.toast_until.is_some_and(|t| now >= t) {
             self.toast_until = None;
@@ -1546,6 +1574,7 @@ impl Controller {
             last_update_check: now,
             toast_until: None,
             sleep_at: None,
+            sleep_fading: false,
             update: None,
             update_file: None,
             busy_updating: false,
@@ -2054,6 +2083,7 @@ impl Controller {
             }
         });
         on!(on_set_sleep, |a, minutes: i32| {
+            a.restore_volume();
             let native = a.platform.set_sleep(minutes);
             a.sleep_at = (!native && minutes > 0).then(|| Instant::now() + Duration::from_secs(minutes as u64 * 60));
             if let Some(w) = a.window.upgrade() {
@@ -2158,5 +2188,18 @@ mod recording_tests {
         assert!(!r.mark(1_000));
         assert!(r.mark(1_000));
         assert_eq!(r.stamps, vec![0, 800, 810]);
+    }
+}
+
+#[cfg(test)]
+mod sleep_fade_tests {
+    use super::*;
+
+    #[test]
+    fn el_volumen_baja_de_forma_lineal_hasta_cero() {
+        assert_eq!(sleep_fade_gain(Duration::from_secs(60)), 1.0);
+        assert_eq!(sleep_fade_gain(SLEEP_FADE), 1.0);
+        assert!((sleep_fade_gain(SLEEP_FADE / 2) - 0.5).abs() < 1e-6);
+        assert_eq!(sleep_fade_gain(Duration::ZERO), 0.0);
     }
 }

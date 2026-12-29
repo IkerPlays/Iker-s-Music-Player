@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.5 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.6 (prueba, no se instala sola salvo que actives las devbuilds).
+- Temporizador de apagado (PC): el volumen baja poco a poco los últimos 15 segundos antes de pausar, y se devuelve al volumen elegido.
 - Cola: botón «Vaciar» que deja solo la canción que suena.
 - «Buscar» letra: el cuadro de pegar la letra es más bajo y la letra de debajo ya no se sale por encima del reproductor en pantallas pequeñas.
 - Letras en descripciones: si la descripción tiene un título «Lyrics», se acepta la letra aunque sean pocas líneas (probado con la descripción real de «Violet Blue»).
