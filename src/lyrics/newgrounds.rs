@@ -262,4 +262,25 @@ The fire in my heart<br>Is calling me home<br>Tearing worlds apart<br>I&#x27;m n
             let _ = (song_ids(s), title_artist(s), description(s), candidate(s));
         }
     }
+
+    #[test]
+    fn el_lector_aguanta_miles_de_paginas_aleatorias() {
+        let pieces = [
+            "<", ">", "</", "<br>", "<p>", "</p>", "<meta ", "property=\"og:title\"", "content=\"", "\"", "&", ";", "&amp;", "&#", "x41;",
+            "id=\"author_comments\"", "</section>", "/audio/listen/", "12", "Lyrics", ":", "\n", "\n\n", " by ", " - Newgrounds", "ñ", "é", "日本", "😀", "http://", "[Coro]",
+            "verso uno", "otra línea", "Credits",
+        ];
+        let mut seed = 0x9E3779B97F4A7C15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..5_000 {
+            let n = (next() % 40) as usize;
+            let page: String = (0..n).map(|_| pieces[(next() % pieces.len() as u64) as usize]).collect();
+            let _ = (song_ids(&page), title_artist(&page), description(&page), candidate(&page), lyrics_from(&page));
+        }
+    }
 }

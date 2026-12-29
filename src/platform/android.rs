@@ -130,6 +130,12 @@ impl Platform {
         (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
     }
 
+    /// En Android las canciones no están en una carpeta donde se pueda escribir al lado.
+    pub const CAN_SAVE_SIDECAR: bool = false;
+    pub fn save_sidecar(_id: &str, _text: &str) -> Result<(), String> {
+        Err("No disponible en Android".into())
+    }
+
     pub fn sidecar(id: &str) -> Option<String> {
         use std::io::Read;
         let uri = call("sidecar", id);

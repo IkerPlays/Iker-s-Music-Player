@@ -127,6 +127,16 @@ impl Platform {
         std::fs::read_to_string(Path::new(id).with_extension("lrc")).ok()
     }
 
+    /// Guarda la letra en un `.lrc` junto a la canción, sin pisar uno que ya exista.
+    pub const CAN_SAVE_SIDECAR: bool = true;
+    pub fn save_sidecar(id: &str, text: &str) -> Result<(), String> {
+        let path = Path::new(id).with_extension("lrc");
+        if path.exists() {
+            return Err("Ya hay un archivo .lrc junto a la canción".into());
+        }
+        std::fs::write(&path, text).map_err(|e| format!("No se pudo guardar el .lrc: {e}"))
+    }
+
     pub fn forget_folder(&self, _folder: &str) {}
 
     pub fn pick_folder(&self) {
@@ -303,4 +313,23 @@ fn usb_roots() -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_dir())
         .collect()
+}
+
+#[cfg(test)]
+mod sidecar_tests {
+    use super::Platform;
+
+    #[test]
+    fn el_lrc_se_guarda_al_lado_y_no_pisa_otro() {
+        let dir = std::env::temp_dir().join(format!("ikm-sidecar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("cancion.mp3");
+        let id = song.to_str().unwrap();
+        Platform::save_sidecar(id, "[00:01.00]hola").unwrap();
+        assert_eq!(Platform::sidecar(id).as_deref(), Some("[00:01.00]hola"));
+        let err = Platform::save_sidecar(id, "otra").unwrap_err();
+        assert!(err.contains("Ya hay"));
+        assert_eq!(Platform::sidecar(id).as_deref(), Some("[00:01.00]hola"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

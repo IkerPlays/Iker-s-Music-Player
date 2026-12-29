@@ -140,6 +140,8 @@ export global App {
     callback rec-undo();
     callback rec-cancel();
     callback upload-lyrics();
+    in property <bool> can-save-lrc;
+    callback save-lrc();
     callback offset(int);
     callback reset-sync();
     callback choose-version(int);

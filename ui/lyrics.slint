@@ -104,6 +104,7 @@ export component LyricsView inherits VerticalLayout {
         }
         if App.lines.length > 0 && !App.recording: Chip { text: "Sincronizar"; active: App.syncing; clicked => { App.syncing = !App.syncing; } }
         if App.can-record && !App.recording: Chip { text: "Sincronizar letra"; clicked => { App.rec-start(); } }
+        if App.can-save-lrc && !App.recording: Chip { text: "Guardar .lrc"; clicked => { App.save-lrc(); } }
         if App.can-upload && !App.recording: Chip { text: "Subir a LRCLIB"; clicked => { App.upload-lyrics(); } }
         Chip { text: "Buscar"; active: root.searching; clicked => { root.searching = !root.searching; } }
     }

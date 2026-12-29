@@ -485,6 +485,7 @@ impl App {
         g.set_recording(false);
         g.set_can_record(false);
         g.set_can_upload(false);
+        g.set_can_save_lrc(false);
         let track = id.as_deref().and_then(|i| self.track(i)).cloned();
         g.set_has_track(track.is_some());
         let Some(t) = track else {
@@ -1031,6 +1032,7 @@ impl App {
         g.set_lyrics_source(format!("{}{note}", v.source).into());
         g.set_can_record(v.synced.is_empty() && !v.instrumental && v.plain.lines().any(|l| !l.trim().is_empty()));
         g.set_can_upload(v.source == OWN_SOURCE && !v.synced.is_empty());
+        g.set_can_save_lrc(Platform::CAN_SAVE_SIDECAR && !v.synced.is_empty() && v.source != "Del archivo");
         g.set_version_index(l.chosen as i32);
         g.set_versions(strings(l.versions.iter().map(|v| {
             let kind = if v.synced.is_empty() { "texto" } else { "sincronizada" };
@@ -1907,6 +1909,15 @@ impl Controller {
             a.rec = None;
             if let Some(w) = a.window.upgrade() {
                 w.global::<ui::App>().set_recording(false);
+            }
+        });
+        on!(on_save_lrc, |a| {
+            let Some(id) = a.current.clone() else { return };
+            let Some(v) = a.lyrics.as_ref().and_then(|l| l.current()).filter(|v| !v.synced.is_empty()) else { return };
+            let text = lyrics::publish::build_lrc(&v.synced);
+            match Platform::save_sidecar(&id, &text) {
+                Ok(()) => a.toast("Letra guardada en un .lrc junto a la canción"),
+                Err(e) => a.toast(&e),
             }
         });
         on!(on_upload_lyrics, |a| {
