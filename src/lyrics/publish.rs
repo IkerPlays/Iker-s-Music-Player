@@ -116,6 +116,30 @@ mod tests {
     }
 
     #[test]
+    fn el_lrc_que_se_sube_se_vuelve_a_leer_igual() {
+        let words = ["hola", "ñandú", "日本語", "love", "it's", "a-b", "x", "¿qué?"];
+        let mut seed = 0x1234_5678_9ABC_DEF1u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..500 {
+            let n = 4 + (next() % 30) as usize;
+            let mut ms = 0i64;
+            let lines: Vec<Line> = (0..n)
+                .map(|_| {
+                    ms += 10 * (1 + (next() % 900) as i64); // siempre en centésimas exactas y creciendo
+                    let text = (0..1 + next() % 5).map(|_| words[(next() % words.len() as u64) as usize]).collect::<Vec<_>>().join(" ");
+                    Line { ms, text }
+                })
+                .collect();
+            assert_eq!(crate::core::lrc::parse(&build_lrc(&lines)), lines);
+        }
+    }
+
+    #[test]
     fn la_prueba_de_trabajo_cumple_el_reto() {
         let target = "00FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
         let n = solve("abc", target, 1_000_000).unwrap();
