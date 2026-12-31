@@ -154,6 +154,14 @@ export component SettingsView inherits ScrollView {
             Toggle { label: "Buscar letras en Internet"; checked <=> App.online-lyrics; toggled => { App.settings-changed(); } }
             Toggle { label: "Usar NetEase como último recurso"; hint: "Usa una API no oficial de un servicio chino"; checked <=> App.netease; toggled => { App.settings-changed(); } }
             Toggle { label: "Barra de karaoke"; checked <=> App.karaoke; toggled => { App.settings-changed(); } }
+            Text { text: "Tamaño de la letra"; color: Theme.dim; font-size: 12px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                Chip { text: "Normal"; active: App.lyric-size == 0; clicked => { App.lyric-size = 0; App.settings-changed(); } }
+                Chip { text: "Grande"; active: App.lyric-size == 1; clicked => { App.lyric-size = 1; App.settings-changed(); } }
+                Chip { text: "Enorme"; active: App.lyric-size == 2; clicked => { App.lyric-size = 2; App.settings-changed(); } }
+            }
             Text { text: "Servidor Lyrica propio (opcional)"; color: Theme.dim; font-size: 12px; }
             LineEdit {
                 placeholder-text: "https://…";

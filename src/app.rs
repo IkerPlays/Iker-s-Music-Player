@@ -1191,6 +1191,7 @@ impl App {
         let names: Vec<SharedString> = self.session.playlists.iter().map(|p| p.name.as_str().into()).collect();
         g.set_playlist_names(ModelRc::new(VecModel::from(names)));
         g.set_karaoke(s.karaoke);
+        g.set_lyric_size(s.lyric_size.into());
         g.set_gpu(s.gpu);
         g.set_animations(s.animations);
         g.set_close_to_tray(s.close_to_tray);
@@ -2093,6 +2094,7 @@ impl Controller {
                 a.settings.acoustid_key = g.get_acoustid_key().trim().to_string();
                 a.settings.import_cookies = g.get_import_cookies().trim().trim_matches('"').to_string();
                 a.settings.karaoke = g.get_karaoke();
+                a.settings.lyric_size = g.get_lyric_size().clamp(0, 2) as u8;
                 a.settings.gpu = g.get_gpu();
                 a.settings.animations = g.get_animations();
                 a.settings.close_to_tray = g.get_close_to_tray();

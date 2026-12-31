@@ -25,6 +25,8 @@ pub struct Settings {
     pub accent_from_cover: bool,
     /// 0 = como viene, 1 = título, 2 = artista, 3 = recientes, 4 = más escuchadas.
     pub sort_mode: u8,
+    /// Tamaño de la letra: 0 = normal, 1 = grande, 2 = enorme.
+    pub lyric_size: u8,
     /// Archivo cookies.txt opcional para importar de YouTube cuando pide iniciar sesión.
     pub import_cookies: String,
     /// Servidor de descargas: dirección de Netlify y las tres claves (se guardan solo en este ordenador).
@@ -54,6 +56,7 @@ impl Default for Settings {
             skipped_version: String::new(),
             accent_from_cover: true,
             sort_mode: 0,
+            lyric_size: 0,
             import_cookies: String::new(),
             ds_netlify_url: String::new(),
             ds_api_key: String::new(),
@@ -68,6 +71,7 @@ impl Settings {
     pub fn sanitized(mut self) -> Self {
         let d = Settings::default();
         self.sort_mode = self.sort_mode.min(4);
+        self.lyric_size = self.lyric_size.min(2);
         self.import_cookies = self.import_cookies.trim().trim_matches('"').to_string();
         for f in [&mut self.ds_netlify_url, &mut self.ds_api_key, &mut self.ds_bridge_secret, &mut self.ds_register_key] {
             *f = f.trim().trim_matches('"').to_string();
@@ -152,6 +156,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn el_tamano_de_la_letra_tiene_un_valor_por_defecto_y_no_se_sale_de_rango() {
+        let old: Settings = serde_json::from_str(r#"{"volume":0.5}"#).unwrap();
+        assert_eq!(old.lyric_size, 0);
+        let crazy = Settings { lyric_size: 200, ..Default::default() }.sanitized();
+        assert_eq!(crazy.lyric_size, 2);
     }
 
     #[test]

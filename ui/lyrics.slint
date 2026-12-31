@@ -56,7 +56,7 @@ component Synced inherits Rectangle {
                 y: 9px;
                 text: text != "" ? text : "• • •";
                 wrap: word-wrap;
-                font-size: parent.active ? 25px : 21px;
+                font-size: (parent.active ? 25px : 21px) * (App.lyric-size == 2 ? 1.4 : App.lyric-size == 1 ? 1.2 : 1.0);
                 font-weight: 800;
                 color: Theme.text.with-alpha(parent.glow);
                 animate color { duration: Theme.mid; }
@@ -167,7 +167,7 @@ export component LyricsView inherits VerticalLayout {
         if App.lines.length == 0 && App.plain != "" && !App.recording: ScrollView {
             VerticalLayout {
                 padding: 20px;
-                Text { text: App.plain; color: Theme.text; font-size: 17px; wrap: word-wrap; }
+                Text { text: App.plain; color: Theme.text; font-size: 17px * (App.lyric-size == 2 ? 1.4 : App.lyric-size == 1 ? 1.2 : 1.0); wrap: word-wrap; }
             }
         }
         if App.lines.length == 0 && App.plain == "" && App.lyrics-searching && !App.recording: Rectangle {
