@@ -1,4 +1,6 @@
-Devbuild 1.3.2-dev.16 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.17 (prueba, no se instala sola salvo que actives las devbuilds).
+- Repetir un tramo (A–B): toca «A–B» bajo la barra de progreso para marcar el inicio, otra vez para el final, y la canción repite ese tramo; un toque más lo quita.
+- Pegar la letra: se ignoran los títulos de sección como «[Coro]».
 - Ajustes: nueva tarjeta «Tu música» con el total de canciones y horas, cuántas has escuchado y las 5 más escuchadas.
 - Ajustes → Letras: «Tamaño de la letra» (Normal, Grande, Enorme).
 - Pegar la letra: si lo que pegas ya lleva tiempos (formato LRC, [mm:ss.xx]), se guarda directamente como letra sincronizada.

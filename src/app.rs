@@ -86,6 +86,41 @@ fn stats_text(tracks: &[Track], plays: &std::collections::HashMap<String, u32>, 
 /// Origen de las letras que sincronizas tú: son las únicas que se pueden subir a LRCLIB.
 const OWN_SOURCE: &str = "Sincronizada por ti";
 
+/// Repetir un tramo de la canción: primero se marca el inicio (A), luego el final (B).
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+struct AbLoop {
+    a: Option<f64>,
+    b: Option<f64>,
+}
+
+impl AbLoop {
+    /// Un toque más: marca A, luego B (al menos 1 s después) y, con ambos puestos, lo quita.
+    fn press(&mut self, position: f64) {
+        match (self.a, self.b) {
+            (None, _) => self.a = Some(position),
+            (Some(a), None) if position > a + 1.0 => self.b = Some(position),
+            (Some(_), None) => self.a = Some(position),
+            (Some(_), Some(_)) => *self = AbLoop::default(),
+        }
+    }
+
+    /// Dónde saltar si la reproducción ya pasó del final del tramo.
+    fn jump_back(&self, position: f64) -> Option<f64> {
+        match (self.a, self.b) {
+            (Some(a), Some(b)) if position >= b => Some(a),
+            _ => None,
+        }
+    }
+
+    fn label(&self) -> String {
+        match (self.a, self.b) {
+            (None, _) => "A–B".into(),
+            (Some(a), None) => format!("A {} → B…", library::format_time(a)),
+            (Some(a), Some(b)) => format!("A {} – B {} ✕", library::format_time(a), library::format_time(b)),
+        }
+    }
+}
+
 /// Sincronización a mano en curso: cada pulsación de «Marcar» fija el tiempo de la siguiente línea.
 struct Recording {
     lines: Vec<String>,
@@ -140,6 +175,7 @@ struct App {
     /// Posición en `SPEEDS` (no se guarda: cada vez que se abre la app vuelve a 1×).
     speed_at: usize,
     rec: Option<Recording>,
+    ab: AbLoop,
     /// Segundos oyendo la canción actual (para contar una escucha al cambiar de canción).
     listened: f64,
     listen_mark: Option<Instant>,
@@ -523,6 +559,8 @@ impl App {
         g.set_lyrics_source("".into());
         g.set_syncing(false);
         self.rec = None;
+        self.ab = AbLoop::default();
+        g.set_ab_label("A–B".into());
         g.set_recording(false);
         g.set_can_record(false);
         g.set_can_upload(false);
@@ -1464,6 +1502,11 @@ impl App {
 
         let state = self.platform.player().state();
         let changed = state.id != self.current;
+        if !changed && state.playing {
+            if let Some(back) = self.ab.jump_back(state.position) {
+                self.platform.player().seek(back);
+            }
+        }
         if state.playing {
             if let Some(t0) = self.listen_mark {
                 self.listened += now.duration_since(t0).as_secs_f64().min(2.0);
@@ -1622,6 +1665,7 @@ impl Controller {
             last_save: now,
             speed_at: 0,
             rec: None,
+            ab: AbLoop::default(),
             listened: 0.0,
             listen_mark: None,
             last_update_check: now,
@@ -1839,6 +1883,14 @@ impl Controller {
             let to = (a.platform.player().state().position + secs as f64).max(0.0);
             a.platform.player().seek(if end > 0.0 { to.min(end) } else { to });
         });
+        on!(on_ab_toggle, |a| {
+            let position = a.platform.player().state().position;
+            a.ab.press(position);
+            let label = a.ab.label();
+            if let Some(w) = a.window.upgrade() {
+                w.global::<ui::App>().set_ab_label(label.into());
+            }
+        });
         on!(on_cycle_speed, |a| {
             a.speed_at = (a.speed_at + 1) % SPEEDS.len();
             let (speed, label) = SPEEDS[a.speed_at];
@@ -1899,7 +1951,8 @@ impl Controller {
             let timed = lrc::parse(&text);
             let timed = if timed.len() >= 4 { timed } else { Vec::new() };
             let lines: Vec<&str> = if timed.is_empty() {
-                text.lines().map(str::trim).filter(|l| !l.is_empty()).collect()
+                // Los títulos de sección («[Verso 1]», «[Coro]») no se cantan: fuera.
+                text.lines().map(str::trim).filter(|l| !l.is_empty() && !(l.starts_with('[') && l.ends_with(']'))).collect()
             } else {
                 timed.iter().map(|l| l.text.as_str()).collect()
             };
@@ -2307,6 +2360,29 @@ mod stats_tests {
         assert!(!text.contains("Tres"));
         assert!(stats_text(&tracks, &Default::default(), 5).contains("Aún no hay"));
         assert_eq!(stats_text(&[], &plays, 5), "");
+    }
+}
+
+#[cfg(test)]
+mod ab_tests {
+    use super::AbLoop;
+
+    #[test]
+    fn el_tramo_ab_se_marca_repite_y_se_quita() {
+        let mut ab = AbLoop::default();
+        assert_eq!(ab.label(), "A–B");
+        ab.press(10.0);
+        assert_eq!((ab.a, ab.b), (Some(10.0), None));
+        assert_eq!(ab.jump_back(50.0), None); // sin B no repite
+        ab.press(10.5); // B demasiado cerca: se mueve A
+        assert_eq!((ab.a, ab.b), (Some(10.5), None));
+        ab.press(30.0);
+        assert_eq!(ab.b, Some(30.0));
+        assert_eq!(ab.jump_back(29.9), None);
+        assert_eq!(ab.jump_back(30.0), Some(10.5));
+        assert_eq!(ab.label(), "A 0:10 – B 0:30 ✕");
+        ab.press(40.0);
+        assert_eq!(ab, AbLoop::default());
     }
 }
 

@@ -110,6 +110,8 @@ export global App {
     callback cycle-repeat();
     in property <string> speed-label: "1×";
     callback cycle-speed();
+    in property <string> ab-label: "A–B";
+    callback ab-toggle();
 
     in property <[TrackRow]> queue;
     callback jump(int);
