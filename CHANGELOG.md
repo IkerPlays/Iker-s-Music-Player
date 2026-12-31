@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.15 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.16 (prueba, no se instala sola salvo que actives las devbuilds).
+- Ajustes: nueva tarjeta «Tu música» con el total de canciones y horas, cuántas has escuchado y las 5 más escuchadas.
 - Ajustes → Letras: «Tamaño de la letra» (Normal, Grande, Enorme).
 - Pegar la letra: si lo que pegas ya lleva tiempos (formato LRC, [mm:ss.xx]), se guarda directamente como letra sincronizada.
 - Dependencias actualizadas a sus últimas versiones compatibles (35 paquetes); sin vulnerabilidades conocidas.

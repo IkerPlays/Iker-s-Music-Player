@@ -62,6 +62,27 @@ fn sleep_left_text(left: Duration) -> String {
     }
 }
 
+/// «Tu música»: cuántas canciones hay, cuántas has escuchado y las más escuchadas (solo canciones que siguen en la biblioteca).
+fn stats_text(tracks: &[Track], plays: &std::collections::HashMap<String, u32>, top: usize) -> String {
+    if tracks.is_empty() {
+        return String::new();
+    }
+    let mut played: Vec<(&Track, u32)> = tracks.iter().filter_map(|t| plays.get(&t.key()).map(|&n| (t, n))).filter(|&(_, n)| n > 0).collect();
+    let total: u32 = played.iter().map(|&(_, n)| n).sum();
+    let secs: f64 = tracks.iter().map(|t| t.duration).sum();
+    let mut out = format!("{} · {}\n", count(tracks.len(), "canción", "canciones"), library::total_time(secs));
+    if played.is_empty() {
+        out.push_str("Aún no hay escuchas contadas: una canción cuenta al oírla 30 s o la mitad.");
+        return out;
+    }
+    played.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.title.cmp(&b.0.title)));
+    out.push_str(&format!("{} escuchadas · {}\nLo más escuchado:", played.len(), count(total as usize, "reproducción", "reproducciones")));
+    for (i, (t, n)) in played.iter().take(top).enumerate() {
+        out.push_str(&format!("\n{}. {} – {} ({n})", i + 1, t.title, t.artist));
+    }
+    out
+}
+
 /// Origen de las letras que sincronizas tú: son las únicas que se pueden subir a LRCLIB.
 const OWN_SOURCE: &str = "Sincronizada por ti";
 
@@ -441,6 +462,7 @@ impl App {
         self.tracks = tracks;
         self.by_id = self.tracks.iter().enumerate().map(|(i, t)| (t.id.clone(), i)).collect();
         self.platform.update_tracks(&self.tracks);
+        self.refresh_stats();
         if !self.restored {
             self.restored = true;
             self.platform.restore(self.session.position);
@@ -468,12 +490,21 @@ impl App {
     }
 
     /// Cuenta una escucha de la canción que acaba de dejar de sonar: al menos 30 s o la mitad de su duración.
+    /// Resumen de «Tu música» en Ajustes.
+    fn refresh_stats(&mut self) {
+        let text = stats_text(&self.tracks, &self.session.plays, 5);
+        if let Some(w) = self.window.upgrade() {
+            w.global::<ui::App>().set_stats(text.into());
+        }
+    }
+
     fn count_play(&mut self) {
         let listened = std::mem::take(&mut self.listened);
         let Some(t) = self.current.as_deref().and_then(|id| self.track(id)) else { return };
         if listened >= 30.0 || (t.duration > 0.0 && listened >= t.duration * 0.5) {
             let key = t.key();
             *self.session.plays.entry(key).or_insert(0) += 1;
+            self.refresh_stats();
         }
     }
 
@@ -2253,3 +2284,29 @@ mod sleep_fade_tests {
         assert_eq!(sleep_left_text(Duration::from_secs(30 * 60)), "Se pausará en 30 min");
     }
 }
+
+#[cfg(test)]
+mod stats_tests {
+    use super::*;
+
+    fn track(id: &str, title: &str, secs: f64) -> Track {
+        Track { id: id.into(), title: title.into(), artist: "A".into(), duration: secs, source: "local".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn el_resumen_ordena_por_escuchas_y_solo_cuenta_lo_que_hay() {
+        let tracks = vec![track("/a", "Uno", 120.0), track("/b", "Dos", 180.0), track("/c", "Tres", 60.0)];
+        let mut plays = std::collections::HashMap::new();
+        plays.insert(tracks[1].key(), 5);
+        plays.insert(tracks[0].key(), 2);
+        plays.insert("/borrada".to_string(), 99);
+        let text = stats_text(&tracks, &plays, 5);
+        assert!(text.starts_with("3 canciones · 6 min"), "{text}");
+        assert!(text.contains("2 escuchadas · 7 reproducciones"), "{text}");
+        assert!(text.find("1. Dos").unwrap() < text.find("2. Uno").unwrap(), "{text}");
+        assert!(!text.contains("Tres"));
+        assert!(stats_text(&tracks, &Default::default(), 5).contains("Aún no hay"));
+        assert_eq!(stats_text(&[], &plays, 5), "");
+    }
+}
+

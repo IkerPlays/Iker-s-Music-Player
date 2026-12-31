@@ -103,6 +103,11 @@ export component SettingsView inherits ScrollView {
             Text { text: "Las memorias USB aparecen solas al conectarlas."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
         }
 
+        if App.stats != "": Card {
+            title: "Tu música";
+            Text { text: App.stats; color: Theme.text; font-size: 13px; wrap: word-wrap; }
+        }
+
         if App.android: Card {
             title: "Descargas desde tu servidor";
             Text { text: "Conecta con el servidor que corre en tu PC (spotDL, Yubal y FFmpeg). Tiene que estar encendido para bajar."; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
