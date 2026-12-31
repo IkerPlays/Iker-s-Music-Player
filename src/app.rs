@@ -1588,6 +1588,7 @@ impl App {
         g.set_progress(if state.duration > 0.0 { (state.position / state.duration) as f32 } else { 0.0 });
         g.set_elapsed(library::format_time(state.position).into());
         g.set_total(library::format_time(state.duration).into());
+        g.set_remaining(format!("-{}", library::format_time((state.duration - state.position).max(0.0))).into());
 
         let ms = (state.position * 1000.0) as i64 + 150;
         let line = self.timeline.partition_point(|x| x.1.ms <= ms).checked_sub(1);

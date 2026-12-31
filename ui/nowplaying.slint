@@ -69,6 +69,8 @@ component Stage inherits Rectangle {
 }
 
 component Controls inherits VerticalLayout {
+    // Al tocar el tiempo total se ve lo que falta («-1:23»).
+    property <bool> show-left: false;
     vertical-stretch: 0;
     alignment: end;
     padding-left: 24px;
@@ -106,7 +108,11 @@ component Controls inherits VerticalLayout {
                 }
             }
         }
-        Text { text: App.total; vertical-alignment: center; color: Theme.dim; font-size: 11px; horizontal-alignment: right; }
+        Rectangle {
+            width: 52px;
+            Text { text: root.show-left ? App.remaining : App.total; vertical-alignment: center; color: Theme.dim; font-size: 11px; horizontal-alignment: right; }
+            TouchArea { clicked => { root.show-left = !root.show-left; } }
+        }
     }
     HorizontalLayout {
         alignment: space-between;
