@@ -130,6 +130,9 @@ impl Player for AndroidPlayer {
     fn set_eq(&mut self, gains: [f32; 5]) {
         call("eq", &json!(gains).to_string());
     }
+    fn set_skip_silence(&mut self, on: bool) {
+        call("skipsilence", if on { "1" } else { "0" });
+    }
     fn levels(&mut self) -> [f32; BARS] {
         [0.0; BARS]
     }

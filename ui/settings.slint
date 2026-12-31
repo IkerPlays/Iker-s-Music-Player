@@ -185,6 +185,7 @@ export component SettingsView inherits ScrollView {
 
         Card {
             title: "Sonido";
+            if App.android: Toggle { label: "Saltar silencios"; hint: "Se salta los silencios largos dentro de las canciones"; checked <=> App.skip-silence; toggled => { App.settings-changed(); } }
             for gain[i] in App.eq: HorizontalLayout {
                 spacing: 10px;
                 Text { text: i == 0 ? "60 Hz" : i == 1 ? "230 Hz" : i == 2 ? "910 Hz" : i == 3 ? "3,6 kHz" : "14 kHz"; color: Theme.dim; font-size: 12px; width: 52px; vertical-alignment: center; }

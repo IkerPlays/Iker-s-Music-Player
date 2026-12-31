@@ -27,6 +27,8 @@ pub struct Settings {
     pub sort_mode: u8,
     /// Tamaño de la letra: 0 = normal, 1 = grande, 2 = enorme.
     pub lyric_size: u8,
+    /// Android: saltar los silencios de las canciones.
+    pub skip_silence: bool,
     /// Archivo cookies.txt opcional para importar de YouTube cuando pide iniciar sesión.
     pub import_cookies: String,
     /// Servidor de descargas: dirección de Netlify y las tres claves (se guardan solo en este ordenador).
@@ -57,6 +59,7 @@ impl Default for Settings {
             accent_from_cover: true,
             sort_mode: 0,
             lyric_size: 0,
+            skip_silence: false,
             import_cookies: String::new(),
             ds_netlify_url: String::new(),
             ds_api_key: String::new(),

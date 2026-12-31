@@ -33,6 +33,7 @@ public class PlaybackService extends MediaSessionService {
     private static final double[] BANDS = { 60, 230, 910, 3600, 14000 };
     static final String EQ = "ikm.eq";
     static final String SLEEP = "ikm.sleep";
+    static final String SKIP = "ikm.skip";
 
     private ExoPlayer player;
     private MediaSession session;
@@ -78,7 +79,8 @@ public class PlaybackService extends MediaSessionService {
                     @NonNull MediaSession s, @NonNull MediaSession.ControllerInfo controller) {
                     SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon();
                     if (getPackageName().equals(controller.getPackageName())) {
-                        commands.add(new SessionCommand(EQ, Bundle.EMPTY)).add(new SessionCommand(SLEEP, Bundle.EMPTY));
+                        commands.add(new SessionCommand(EQ, Bundle.EMPTY)).add(new SessionCommand(SLEEP, Bundle.EMPTY))
+                            .add(new SessionCommand(SKIP, Bundle.EMPTY));
                     }
                     return new MediaSession.ConnectionResult.AcceptedResultBuilder(s)
                         .setAvailableSessionCommands(commands.build())
@@ -95,6 +97,8 @@ public class PlaybackService extends MediaSessionService {
                         if (gains != null && gains.length == BANDS.length) setEq(gains);
                     } else if (SLEEP.equals(command.customAction)) {
                         setSleep(args.getLong("ms"));
+                    } else if (SKIP.equals(command.customAction)) {
+                        player.setSkipSilenceEnabled(args.getBoolean("on"));
                     }
                     return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
                 }

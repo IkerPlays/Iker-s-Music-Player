@@ -43,6 +43,8 @@ pub trait Player {
     fn set_eq(&mut self, gains: [f32; 5]);
     /// Velocidad de reproducción (1.0 = normal).
     fn set_speed(&mut self, speed: f32);
+    /// Saltar los silencios (solo Android; en PC no hace nada).
+    fn set_skip_silence(&mut self, _on: bool) {}
     /// Niveles 0..1 para el visualizador.
     fn levels(&mut self) -> [f32; BARS];
 }

@@ -1261,6 +1261,7 @@ impl App {
         g.set_playlist_names(ModelRc::new(VecModel::from(names)));
         g.set_karaoke(s.karaoke);
         g.set_lyric_size(s.lyric_size.into());
+        g.set_skip_silence(s.skip_silence);
         g.set_gpu(s.gpu);
         g.set_animations(s.animations);
         g.set_close_to_tray(s.close_to_tray);
@@ -1688,6 +1689,8 @@ impl Controller {
         let (volume, eq) = (app.settings.volume, app.settings.eq);
         app.platform.player().set_volume(volume);
         app.platform.player().set_eq(eq);
+        let skip = app.settings.skip_silence;
+        app.platform.player().set_skip_silence(skip);
         app.apply_settings();
         g.set_import_tools(if importer::Tools::platform().is_none() { 3 } else if app.import_tools().ready() { 2 } else { 0 });
         g.set_import_progress(-1.0);
@@ -2179,6 +2182,11 @@ impl Controller {
                 a.settings.import_cookies = g.get_import_cookies().trim().trim_matches('"').to_string();
                 a.settings.karaoke = g.get_karaoke();
                 a.settings.lyric_size = g.get_lyric_size().clamp(0, 2) as u8;
+                if a.settings.skip_silence != g.get_skip_silence() {
+                    a.settings.skip_silence = g.get_skip_silence();
+                    let on = a.settings.skip_silence;
+                    a.platform.player().set_skip_silence(on);
+                }
                 a.settings.gpu = g.get_gpu();
                 a.settings.animations = g.get_animations();
                 a.settings.close_to_tray = g.get_close_to_tray();

@@ -218,6 +218,12 @@ final class Bridge {
                         custom(PlaybackService.EQ, b);
                         break;
                     }
+                    case "skipsilence": {
+                        Bundle b = new Bundle();
+                        b.putBoolean("on", "1".equals(arg));
+                        custom(PlaybackService.SKIP, b);
+                        break;
+                    }
                     case "sleep": {
                         Bundle b = new Bundle();
                         b.putLong("ms", Long.parseLong(arg) * 60000);
