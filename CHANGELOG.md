@@ -1,4 +1,5 @@
-Devbuild 1.3.2-dev.19 (prueba, no se instala sola salvo que actives las devbuilds).
+Devbuild 1.3.2-dev.20 (prueba, no se instala sola salvo que actives las devbuilds).
+- Reproductor: toca el nombre del artista para ir a sus canciones en la biblioteca.
 - Reproductor: toca el tiempo total para ver lo que falta de canción («-1:23»); otro toque vuelve al total.
 - Android: Ajustes → Sonido → «Saltar silencios» (salta los silencios largos dentro de las canciones).
 - Repetir un tramo (A–B): toca «A–B» bajo la barra de progreso para marcar el inicio, otra vez para el final, y la canción repite ese tramo; un toque más lo quita.

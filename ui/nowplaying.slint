@@ -83,7 +83,11 @@ component Controls inherits VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             Text { text: App.title; color: Theme.text; font-size: 22px; font-weight: 800; overflow: elide; }
-            Text { text: App.artist; color: Theme.dim; font-size: 14px; overflow: elide; }
+            Rectangle {
+                height: 20px;
+                Text { width: parent.width; text: App.artist; color: Theme.dim; font-size: 14px; overflow: elide; vertical-alignment: center; }
+                TouchArea { clicked => { App.go-to-artist(); } }
+            }
         }
         IconButton { icon: Icons.heart; tint: App.is-favorite ? #ff5c8a : #ffffff50; clicked => { App.favorite(""); } }
     }

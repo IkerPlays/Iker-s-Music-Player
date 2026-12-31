@@ -1822,6 +1822,20 @@ impl Controller {
             a.query.clear();
             a.refresh_list();
         });
+        on!(on_go_to_artist, |a| {
+            let Some(artist) = a.current.as_deref().and_then(|id| a.track(id)).map(|t| t.artist.clone()) else { return };
+            if artist.is_empty() {
+                return;
+            }
+            a.query.clear();
+            a.group = artist;
+            if let Some(w) = a.window.upgrade() {
+                let g = w.global::<ui::App>();
+                g.set_view(3);
+                g.set_open(false);
+            }
+            a.refresh_list();
+        });
         on!(on_close_group, |a| {
             a.group.clear();
             a.refresh_list();
